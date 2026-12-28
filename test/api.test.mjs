@@ -119,7 +119,8 @@ test('lien court pour un fichier : code de 4 caractères, insensible à la casse
   assert.equal(page.status, 200);
   assert.match(page.text, /photo\.txt/);
   const lower = await req(`/${code.toLowerCase()}`, { auth: false });
-  assert.equal(lower.status, 301);
+  // un code fait uniquement de chiffres n'a pas de minuscules : pas de redirection à attendre
+  assert.equal(lower.status, /[A-Z]/.test(code) ? 301 : 200);
   const dl = await req(`/${code}/dl`, { auth: false });
   assert.equal(dl.text, 'bonjour le monde');
   assert.equal((await req(`/${code}/dl`, { auth: false })).status, 410, 'deuxième téléchargement refusé');
@@ -276,6 +277,18 @@ test('presse-papiers : suivi des copies et profils de variables d\'une note', as
   const up = await req(`/${n.note.code}`, { method: 'PUT', auth: false, headers: { 'x-note-key': n.key }, body: { profiles: { Production: { vlan_id: '30', 'mauvais nom': 'x' }, Labo: { vlan_id: '99' } } } });
   assert.deepEqual(up.json.note.profiles, { Production: { vlan_id: '30' }, Labo: { vlan_id: '99' } });
   await req(`/${n.note.code}`, { method: 'DELETE', auth: false, headers: { 'x-note-key': n.key } });
+});
+
+test('clés d\'accès : la révocation coupe le flux temps réel ouvert avec la clé', async () => {
+  const c = (await req('/api/keys', { method: 'POST', body: { name: 'Flux', scope: 'full' } })).json;
+  const r = await fetch(`${base}/api/events`, { headers: { authorization: `Bearer ${c.secret}` } });
+  assert.equal(r.status, 200);
+  const reader = r.body.getReader();
+  await reader.read();
+  await req(`/api/keys/${c.key.id}`, { method: 'DELETE' });
+  let done = false;
+  for (let i = 0; i < 20 && !done; i++) done = (await reader.read()).done;
+  assert.ok(done, 'le flux doit être fermé');
 });
 
 test('anti-énumération : trop de codes inexistants → blocage temporaire', async () => {

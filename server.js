@@ -1416,7 +1416,7 @@ async function handleEvents(req, res, url) {
     'x-accel-buffering': 'no',
   });
   try { if (req.httpVersionMajor < 2) res.socket.setNoDelay(true); } catch { /* sans importance */ }
-  const client = { res, user: userOf(req, url), sess: sessionOf(req)?.i || null };
+  const client = { res, user: userOf(req, url), sess: req.apiKeyId ? null : sessionOf(req)?.i || null, keyId: req.apiKeyId || null };
   const sd = client.sess && sessions.data[client.sess];
   if (sd && sd.name !== client.user) { sd.name = client.user; sessions.save(); }
   clients.add(client);
@@ -1568,7 +1568,7 @@ const KEY_SCOPES = {
 function apiKeyOf(req) {
   const h = String(req.headers.authorization || '');
   const raw = h.startsWith('Bearer ') ? h.slice(7).trim() : String(req.headers['x-api-key'] || '').trim();
-  const m = /^pk_([A-Za-z0-9_-]{8,16})_([A-Za-z0-9_-]{20,64})$/.exec(raw);
+  const m = /^pk_([a-f0-9]{10})_([A-Za-z0-9_-]{20,64})$/.exec(raw);
   if (!m) return raw ? false : null;
   const k = apiKeys.data.find((x) => x.id === m[1]);
   if (!k || (k.exp && k.exp < Date.now())) return false;
@@ -1591,6 +1591,18 @@ function keyAllows(k, m, p) {
   if (k.scope === 'write') return READ_ROUTE(m, p) || SEND_ROUTE(m, p);
   return false;
 }
+// une clé révoquée ou expirée coupe aussi ses flux temps réel déjà ouverts
+function closeKeyStreams(ids) {
+  let n = 0;
+  for (const c of [...clients]) if (c.keyId && ids.includes(c.keyId)) { clients.delete(c); c.res.end(); n++; }
+  if (n) broadcast(presence());
+}
+setInterval(() => {
+  const now = Date.now();
+  const live = new Set(apiKeys.data.filter((k) => !k.exp || k.exp > now).map((k) => k.id));
+  const dead = [...new Set([...clients].map((c) => c.keyId).filter((id) => id && !live.has(id)))];
+  if (dead.length) closeKeyStreams(dead);
+}, 60e3).unref();
 const pubKey = (k) => ({ id: k.id, name: k.name, scope: k.scope, scopeLabel: KEY_SCOPES[k.scope], created: k.created, exp: k.exp, last: k.last || 0, by: k.by });
 async function handleKeyCreate(req, res, url) {
   const b = await readJson(req, 4096);
@@ -1599,7 +1611,7 @@ async function handleKeyCreate(req, res, url) {
   if (!KEY_SCOPES[b.scope]) throw new HttpError(400, 'Droits inconnus');
   if (apiKeys.data.length >= 50) throw new HttpError(507, 'Trop de clés (50 maximum)');
   const days = Number(b.days) || 0;
-  const id = crypto.randomBytes(6).toString('base64url');
+  const id = crypto.randomBytes(5).toString('hex'); // sans « _ » : c'est le séparateur de pk_<id>_<secret>
   const secret = crypto.randomBytes(24).toString('base64url');
   const k = { id, name, scope: b.scope, hash: keyHash(secret), created: Date.now(), exp: days > 0 ? Date.now() + Math.min(days, 3650) * 864e5 : 0, last: 0, by: userOf(req, url) };
   apiKeys.data.push(k);
@@ -1612,6 +1624,7 @@ function handleKeyDelete(req, res, url, id) {
   if (!k) throw new HttpError(404, 'Clé introuvable');
   apiKeys.data = apiKeys.data.filter((x) => x !== k);
   apiKeys.save();
+  closeKeyStreams([id]);
   log(userOf(req, url), 'login', `a révoqué la clé d'accès « ${k.name} »`);
   sendJson(res, 200, { ok: true });
 }
@@ -1750,6 +1763,7 @@ async function route(req, res) {
   if (key) {
     if (!keyAllows(key, m, p)) throw new HttpError(403, `Cette clé (« ${key.name} », ${KEY_SCOPES[key.scope].toLowerCase()}) ne permet pas cette action`);
     req.headers['x-user'] = encodeURIComponent(`clé ${key.name}`.slice(0, 40));
+    req.apiKeyId = key.id;
   }
   const sess = key ? null : sessionOf(req);
   if (!key && auth && !sess) {
