@@ -191,7 +191,7 @@ test('Drive : un fichier supprimé pendant son envoi n\'est pas gardé à moiti�
   const before = fake.files.length;
   fake.slow = 700;
   await req('/api/drive/send', { method: 'POST', json: { paths: ['a-supprimer'] } });
-  await until(async () => (await req('/api/drive')).json.jobs.some((j) => j.state === 'sending'));
+  await until(async () => (await req('/api/drive')).json.jobs.some((j) => j.state === 'sending' && j.sent > 0), 15000); // premier morceau parti
   assert.equal((await req('/api/delete', { method: 'POST', json: { paths: ['a-supprimer'] } })).status, 200);
   const jobs = await until(async () => { const j = (await req('/api/drive')).json.jobs; return j.every((x) => x.state !== 'queued' && x.state !== 'sending') && j; }, 20000);
   fake.slow = 0;

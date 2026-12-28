@@ -1429,7 +1429,8 @@ async function handleEvents(req, res, url) {
     stats: await getStats(), chunkSize: CHUNK,
   })}\n\n`);
   broadcast(presence());
-  const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+  // battement visible par la page (un commentaire « : ping » ne l'est pas) : elle relance un flux resté muet
+  const ping = setInterval(() => res.write('data: {"type":"ping"}\n\n'), 20000);
   req.on('close', () => {
     clearInterval(ping);
     clients.delete(client);

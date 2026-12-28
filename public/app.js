@@ -1149,20 +1149,34 @@ function upsertRemote(up) {
 }
 
 let es = null;
+let lastBeat = 0; // dernier message reçu (le serveur en envoie un toutes les 20 s)
+let downSince = 0; // début de la coupure en cours
+let retryT = null;
+let retryN = 0;
 function connect() {
+  clearTimeout(retryT);
   if (es) es.close();
   es = new EventSource(`/api/events${user ? `?u=${enc(user)}` : ''}`);
   const live = $('#live');
-  es.onopen = () => { live.dataset.state = 'on'; $('#liveText').textContent = 'En direct'; };
+  es.onopen = () => {
+    lastBeat = Date.now(); downSince = 0; retryN = 0;
+    live.dataset.state = 'on'; $('#liveText').textContent = 'En direct';
+    $('#offline').hidden = true;
+  };
   es.onerror = () => {
     live.dataset.state = 'off';
     $('#liveText').textContent = 'Reconnexion…';
+    if (!downSince) downSince = Date.now();
     // un flux SSE refusé (401) ne se reconnecte pas : on vérifie la session
     fetch('/api/stats', { headers: hdrs() }).then((r) => { if (r.status === 401) toLogin(); }, () => {});
+    // réponse d'erreur (502 de Cloudflare pendant un redémarrage…) : le navigateur abandonne, on relance nous-mêmes
+    if (es.readyState === EventSource.CLOSED) retryT = setTimeout(connect, Math.min(30000, 1000 * 2 ** retryN++));
   };
   es.onmessage = (m) => {
+    lastBeat = Date.now();
     const ev = JSON.parse(m.data);
     switch (ev.type) {
+      case 'ping': break;
       case 'hello':
         me = ev.you;
         setWho();
@@ -2358,6 +2372,24 @@ setWho();
 }
 setSection(section);
 connect();
+// flux muet (réseau changé, mise en veille, proxy qui coupe sans prévenir) : relancé ; coupure longue : bandeau
+function renderOffline() {
+  const sec = Math.round((Date.now() - downSince) / 1000);
+  $('#offTxt').textContent = `Aucune réponse depuis ${sec < 90 ? `${sec} s` : `${Math.round(sec / 60)} min`}. Partage réessaie tout seul. Si Internet ou Cloudflare est en panne, passez par le réseau local ou Tailscale (il faudra peut-être vous reconnecter).`;
+  const here = location.origin;
+  const alt = addresses.filter((a) => a.url !== here && a.label !== 'Internet');
+  $('#offAlt').innerHTML = alt.map((a) => `<a class="btn outline sm" href="${esc(a.url)}/">${esc(a.label)} : ${esc(a.url.replace(/^https?:\/\//, ''))}</a>`).join('');
+  $('#offline').hidden = false;
+}
+setInterval(() => {
+  if (es && es.readyState === EventSource.OPEN && lastBeat && Date.now() - lastBeat > 50000) { downSince ||= Date.now(); connect(); }
+  if (downSince && Date.now() - downSince > 15000) renderOffline();
+}, 5000);
+addEventListener('online', () => connect());
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && (!es || es.readyState !== EventSource.OPEN || Date.now() - lastBeat > 25000)) connect();
+});
+$('#offRetry').addEventListener('click', () => { retryN = 0; connect(); });
 api('GET', '/api/drive').then(renderDrive, () => {});
 loadMyNotes();
 load();

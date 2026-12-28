@@ -74,6 +74,10 @@
     </div>
 
     <main class="content">
+      <div class="offline" id="offline" role="status" hidden>
+        <div class="off-txt"><strong>Serveur injoignable</strong><span class="muted-txt" id="offTxt">Partage réessaie tout seul.</span></div>
+        <div class="off-act"><button type="button" class="btn primary sm" id="offRetry">Réessayer</button><span id="offAlt"></span></div>
+      </div>
       <!-- PRESSE-PAPIERS -->
       <section class="sec" data-panel="clips" hidden>
         <form class="card composer" id="clipForm">

@@ -296,3 +296,9 @@ dialog { border-radius: calc(var(--r) * 1.4); }
 .sb-storage #diskDriveText { margin-top: 4px; }
 .drv-problem { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-sm, 10px); border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); background: color-mix(in srgb, var(--red) 9%, transparent); color: var(--label); font-size: 13.5px; line-height: 1.45; }
 .drv-problem-act { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- serveur injoignable : bandeau avec adresses de secours ---------- */
+.offline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; padding: 12px 14px; border-radius: var(--r-md, 14px); border: 1px solid color-mix(in srgb, var(--orange) 55%, transparent); background: color-mix(in srgb, var(--orange) 12%, var(--bg-elev, transparent)); }
+.offline[hidden] { display: none; }
+.off-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 320px; }
+.off-act, .off-act span { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -489,10 +489,15 @@ if (root) {
     } else setStatus('suppression impossible', 'bad');
   }
 
+  let retryN = 0;
   function listen() {
     const es = new EventSource(`${base}/events`);
-    es.onopen = () => { const l = $id('nLive'); if (l) { l.textContent = 'en direct'; l.className = 'n-live'; } };
-    es.onerror = () => { const l = $id('nLive'); if (l) { l.textContent = 'reconnexion…'; l.className = 'n-live off'; } };
+    es.onopen = () => { retryN = 0; const l = $id('nLive'); if (l) { l.textContent = 'en direct'; l.className = 'n-live'; } };
+    es.onerror = () => {
+      const l = $id('nLive'); if (l) { l.textContent = 'reconnexion…'; l.className = 'n-live off'; }
+      // réponse d'erreur pendant un redémarrage : le navigateur abandonne, on relance nous-mêmes
+      if (es.readyState === EventSource.CLOSED) setTimeout(listen, Math.min(30000, 1000 * 2 ** retryN++));
+    };
     es.onmessage = (ev) => {
       const d = JSON.parse(ev.data);
       if (d.type === 'deleted') { es.close(); root.innerHTML = '<h1>Note supprimée</h1><p class="lead">Son créateur l\'a supprimée.</p>'; return; }
