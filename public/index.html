@@ -302,6 +302,7 @@
 <!-- barre de sélection multiple -->
 <div class="selbar" id="selbar" hidden>
   <span class="sel-txt" id="selTxt"></span>
+  <button class="btn ghost sm" id="selPhotos" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 8"/></svg><span>Photos</span></button>
   <button class="btn ghost sm" id="selDl"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg><span>Télécharger</span></button>
   <button class="btn ghost sm" id="selShare"><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0-4 4m4-4 4 4M6 12v6a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-6"/></svg><span>Partager</span></button>
   <button class="btn ghost sm" id="selDrive" hidden><svg viewBox="0 0 24 24"><path d="M8 4h8l5 9-4 7H7l-4-7z"/><path d="M8 4l5 9M3 13h10M16 4l-9 16"/></svg><span>Drive</span></button>
@@ -317,6 +318,7 @@
   <div class="v-top">
     <button class="v-btn" id="vClose" title="Fermer (Échap)" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     <div class="v-title"><strong id="vName"></strong><span id="vMeta"></span></div>
+    <button class="v-btn" id="vSave" title="Enregistrer dans Photos" aria-label="Enregistrer dans Photos" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 8"/></svg></button>
     <a class="v-btn" id="vDl" title="Télécharger" aria-label="Télécharger" download><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg></a>
     <button class="v-btn" id="vShare" title="Partager" aria-label="Partager"><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0-4 4m4-4 4 4M6 12v6a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-6"/></svg></button>
   </div>

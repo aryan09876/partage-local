@@ -542,3 +542,35 @@ if (root) {
   })();
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 }
+
+// ---------- lien public : « Enregistrer dans Photos » (feuille de partage du téléphone) ----------
+{
+  const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', avif: 'image/avif', mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', webm: 'video/webm' };
+  let ok = false;
+  try { ok = !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'p.jpg', { type: 'image/jpeg' })] }); } catch { /* non pris en charge */ }
+  if (ok) {
+    for (const b of document.querySelectorAll('[data-gallery]')) {
+      b.hidden = false;
+      let file = null; // gardé : si le téléphone exige un nouveau toucher, le second est immédiat
+      const label = b.innerHTML;
+      b.addEventListener('click', async () => {
+        try {
+          if (!file) {
+            b.disabled = true;
+            if (b.classList.contains('sp-btn')) b.textContent = 'Préparation…';
+            const r = await fetch(b.dataset.gallery);
+            if (!r.ok) throw new Error('fichier introuvable');
+            const name = b.dataset.name;
+            file = new File([await r.blob()], name, { type: MIME[name.split('.').pop().toLowerCase()] || 'application/octet-stream' });
+            b.disabled = false;
+            b.innerHTML = label;
+          }
+          await navigator.share({ files: [file] });
+        } catch (e) {
+          b.disabled = false;
+          if (e.name === 'NotAllowedError' && file) { b.innerHTML = label; if (b.classList.contains('sp-btn')) b.textContent = 'Prêt : touchez encore pour enregistrer'; } else if (e.name !== 'AbortError') { b.innerHTML = label; b.title = `Enregistrement impossible : ${e.message}`; if (b.classList.contains('sp-btn')) b.textContent = 'Enregistrement impossible : utilisez « Télécharger »'; }
+        }
+      });
+    }
+  }
+}

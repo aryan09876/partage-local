@@ -53,6 +53,7 @@ function fmtDate(ms) {
 
 // ---------- icônes ----------
 const I = {
+  photo: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 8"/></svg>',
   dl: '<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
   link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>',
@@ -379,6 +380,7 @@ function renderSelection() {
   $('#selShare').hidden = n === 0;
   $('#selDrive').hidden = n === 0 || !driveState?.connected;
   $('#selDl').querySelector('span').textContent = n === 1 && !items[0]?.dir ? 'Télécharger' : 'Télécharger (ZIP)';
+  $('#selPhotos').hidden = !canSaveGallery || !items.length || !items.every((e) => !e.dir && isGallery(e.name));
 }
 const selectedEntries = () => entries.filter((e) => selected.has(join(cwd, e.name)));
 function clearSelection() { selected.clear(); lastSelIdx = -1; renderSelection(); }
@@ -394,12 +396,48 @@ $('#selDl').addEventListener('click', () => {
   if (items.length === 1 && !items[0].dir) clickLink(fileUrl(join(cwd, items[0].name)));
   else downloadZip(items.map((e) => join(cwd, e.name)));
 });
+$('#selPhotos').addEventListener('click', () => saveToGallery(selectedEntries().map((e) => ({ ...e, rel: join(cwd, e.name) }))));
 $('#selDrive').addEventListener('click', () => { sendToDrive(selectedEntries().map((e) => join(cwd, e.name))); clearSelection(); });
 $('#selShare').addEventListener('click', () => {
   const items = selectedEntries();
   if (items.length) openShare(items.map((e) => join(cwd, e.name)));
 });
 $('#selDel').addEventListener('click', () => deleteItems(selectedEntries().map((e) => join(cwd, e.name))));
+
+// ---------- enregistrer dans la galerie du téléphone ----------
+// un téléchargement du navigateur va dans « Fichiers » (iPhone) : pour la galerie, il faut la feuille de partage
+// du système, qui propose « Enregistrer l'image » / « Enregistrer la vidéo » (Android : « Galerie », « Photos »…)
+const GALLERY_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', avif: 'image/avif', mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', webm: 'video/webm' };
+const isGallery = (name) => !!GALLERY_MIME[extOf(name)];
+const canSaveGallery = (() => {
+  try { return !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'p.jpg', { type: 'image/jpeg' })] }); } catch { return false; }
+})();
+const GALLERY_MAX = 1536 << 20; // tout passe par la mémoire du téléphone
+async function saveToGallery(list) {
+  const items = list.filter((e) => !e.dir && isGallery(e.name));
+  if (!items.length) return toast('Seules les photos et vidéos vont dans la galerie', 'err');
+  const total = items.reduce((s, e) => s + (e.size || 0), 0);
+  if (total > GALLERY_MAX) return toast(`Trop lourd pour la galerie en une fois (${fmtSize(total)}) : sélectionnez moins d'éléments`, 'err');
+  toast(items.length > 1 ? `Préparation de ${items.length} éléments (${fmtSize(total)})…` : `Préparation de « ${items[0].name} »…`);
+  let files;
+  try {
+    files = await Promise.all(items.map(async (e) => {
+      const r = await fetch(fileUrl(e.rel, true), { headers: hdrs() });
+      if (!r.ok) throw new Error(`« ${e.name} » introuvable`);
+      return new File([await r.blob()], e.name, { type: GALLERY_MIME[extOf(e.name)] });
+    }));
+  } catch (err) { return toast(err.message || 'Téléchargement impossible', 'err'); }
+  const share = () => navigator.share({ files });
+  try {
+    await share();
+  } catch (err) {
+    if (err.name === 'AbortError') return; // fenêtre fermée sans choisir
+    if (err.name !== 'NotAllowedError') return toast(`Enregistrement impossible : ${err.message}`, 'err');
+    // le téléchargement a pris trop longtemps : le téléphone demande un nouveau toucher
+    const ok = await ask({ title: items.length > 1 ? `${items.length} éléments prêts` : 'Prêt à enregistrer', text: `Touchez « Enregistrer », puis choisissez « Enregistrer ${items.length > 1 ? `${items.length} éléments` : items[0].name.match(/\.(mp4|mov|m4v|webm)$/i) ? 'la vidéo' : 'l\'image'} ».`, ok: 'Enregistrer' });
+    if (ok) await share().catch((e2) => { if (e2.name !== 'AbortError') toast(`Enregistrement impossible : ${e2.message}`, 'err'); });
+  }
+}
 
 // ---------- actions ----------
 function clickLink(href) {
@@ -484,6 +522,7 @@ function menuFor(e) {
     items.push(['Télécharger en ZIP', I.dl, () => downloadZip([rel])]);
   } else {
     if (kindOf(e.name)) items.push(['Aperçu', I.eye, () => openViewer(e)]);
+    if (canSaveGallery && isGallery(e.name)) items.push(['Enregistrer dans Photos', I.photo, () => saveToGallery([{ ...e, rel }])]);
     items.push(['Télécharger', I.dl, () => clickLink(fileUrl(rel))]);
   }
   items.push(['Partager un lien public…', I.share, () => openShare([rel])]);
@@ -2306,6 +2345,7 @@ async function showViewer() {
   $('#vName').textContent = e.name;
   $('#vMeta').textContent = `${vList.length > 1 ? `${vIdx + 1} sur ${vList.length} · ` : ''}${fmtSize(e.size)} · ${fmtDate(e.mtime)}`;
   $('#vDl').href = fileUrl(rel);
+  $('#vSave').hidden = !(canSaveGallery && isGallery(e.name));
   $('#vPrev').hidden = $('#vNext').hidden = vList.length < 2;
   const stage = $('#vStage');
   stage.dataset.kind = k;
@@ -2338,6 +2378,7 @@ const vStep = (d) => { if (vList.length > 1) { vIdx = (vIdx + d + vList.length) 
 $('#vClose').addEventListener('click', closeViewer);
 $('#vPrev').addEventListener('click', () => vStep(-1));
 $('#vNext').addEventListener('click', () => vStep(1));
+$('#vSave').addEventListener('click', () => { const e = vList[vIdx]; if (e) saveToGallery([{ ...e, rel: join(cwd, e.name) }]); });
 $('#vShare').addEventListener('click', () => { const e = vList[vIdx]; if (e) openShare([join(cwd, e.name)]); });
 $('#vStage').addEventListener('click', (e) => { if (e.target.id === 'vStage') closeViewer(); });
 document.addEventListener('keydown', (e) => {

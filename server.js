@@ -769,6 +769,9 @@ async function handleShareDelete(req, res, url, id) {
 
 const PREVIEWABLE = /\.(jpe?g|png|gif|webp|avif|bmp|svg|mp4|webm|mov|m4v|mp3|wav|ogg|flac|m4a|opus|aac|pdf|txt|md|log|csv|json)$/i;
 
+// photos et vidéos que la feuille de partage d'un téléphone peut ranger dans la galerie
+const GALLERY_RE = /\.(jpe?g|png|gif|webp|heic|heif|avif|mp4|mov|m4v|webm)$/i;
+const PHOTO_ICON = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 8"/></svg>';
 async function sharePage(res, code, { title, body, cls = '' }) {
   const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -897,7 +900,8 @@ async function handleSharePublic(req, res, url, s, action, idx, base) {
       body: `${preview || icon}<h1 class="sp-name">${esc(title)}</h1>
 <p class="lead">${it.dir ? 'Dossier · ' : ''}${esc(fmtSize(it.size || 0))}</p>
 <a class="btn primary sp-btn" href="${dl}" download>${DL_ICON}${it.dir ? 'Télécharger le dossier (ZIP)' : 'Télécharger'}</a>
-<p class="sp-meta">${meta.join(' · ')}</p>`,
+${!it.dir && GALLERY_RE.test(it.name) ? `<button type="button" class="btn outline sp-btn" data-gallery="${dl}?inline" data-name="${esc(it.name)}" hidden>${PHOTO_ICON}Enregistrer dans Photos</button>` : ''}
+<p class="sp-meta">${meta.join(' · ')}</p>${GALLERY_RE.test(it.name) ? '<script src="/pub.js"></script>' : ''}`,
     });
   }
   const rows = items.map((it, i) => {
@@ -905,8 +909,9 @@ async function handleSharePublic(req, res, url, s, action, idx, base) {
     const icon = it.dir ? `<span class="ico dir">${DIR_SVG}</span>` : `<span class="ico">${esc(ext || '—')}</span>`;
     const open = !it.dir && canPreview && PREVIEWABLE.test(it.name) ? `${base}/f/${i}?inline` : `${base}/f/${i}`;
     return `<li class="sp-li">${icon}<a class="sp-li-t" href="${open}"${open.endsWith('inline') ? ' target="_blank" rel="noopener"' : ' download'}><b>${esc(it.name)}</b><span>${it.dir ? 'Dossier · ' : ''}${esc(fmtSize(it.size || 0))}</span></a>
-<a class="ib" href="${base}/f/${i}" download aria-label="Télécharger ${esc(it.name)}" title="Télécharger">${DL_ICON}</a></li>`;
+${!it.dir && GALLERY_RE.test(it.name) ? `<button type="button" class="ib" data-gallery="${base}/f/${i}?inline" data-name="${esc(it.name)}" aria-label="Enregistrer ${esc(it.name)} dans Photos" title="Enregistrer dans Photos" hidden>${PHOTO_ICON}</button>` : ''}<a class="ib" href="${base}/f/${i}" download aria-label="Télécharger ${esc(it.name)}" title="Télécharger">${DL_ICON}</a></li>`;
   }).join('');
+  const anyGallery = items.some((it) => !it.dir && GALLERY_RE.test(it.name));
   return sharePage(res, 200, {
     title: `${title} · Partage`,
     cls: 'multi',
@@ -914,7 +919,7 @@ async function handleSharePublic(req, res, url, s, action, idx, base) {
 <p class="lead">${items.length} éléments · ${esc(fmtSize(total))}</p>
 <a class="btn primary sp-btn" href="${base}/dl" download>${DL_ICON}Tout télécharger (ZIP)</a>
 <ul class="sp-list">${rows}</ul>
-<p class="sp-meta">${meta.join(' · ')}</p>`,
+<p class="sp-meta">${meta.join(' · ')}</p>${anyGallery ? '<script src="/pub.js"></script>' : ''}`,
   });
 }
 
