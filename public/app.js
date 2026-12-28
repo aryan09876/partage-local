@@ -1083,8 +1083,21 @@ function renderStats(s) {
   const pct = s.total ? (used / s.total) * 100 : 0;
   for (const id of ['#diskFill', '#stFill']) $(id).style.width = `${pct.toFixed(1)}%`;
   $('#disk').classList.toggle('high', pct > 90);
-  $('#diskText').textContent = `${fmtSize(used)} utilisés sur ${fmtSize(s.total)}`;
-  $('#stSub').textContent = `${fmtSize(s.free)} libres sur ${fmtSize(s.total)}, ${pct.toFixed(0)} % utilisés.`;
+  $('#diskText').textContent = `Serveur : ${fmtSize(used)} sur ${fmtSize(s.total)}`;
+  $('#stSub').textContent = `${fmtSize(used)} utilisés sur ${fmtSize(s.total)}, ${fmtSize(s.free)} libres (${pct.toFixed(0)} %)`;
+}
+// espace du Drive, dans la barre latérale et en haut de Réglages, Stockage
+function renderDriveSpace(d) {
+  const q = d && d.connected ? d.quota : null;
+  const pct = q && q.limit ? Math.min(100, (q.usage / q.limit) * 100) : 0;
+  $('#diskDriveText').hidden = !q;
+  $('#diskDriveMeter').hidden = !(q && q.limit);
+  $('#stDrvMeter').hidden = !(q && q.limit);
+  for (const id of ['#diskDriveFill', '#stDrvFill']) $(id).style.width = `${pct.toFixed(1)}%`;
+  if (q) $('#diskDriveText').textContent = q.limit ? `Drive : ${fmtSize(q.usage)} sur ${fmtSize(q.limit)}` : `Drive : ${fmtSize(q.usage)}`;
+  $('#stDrvSub').textContent = !d || !d.connected ? 'Non connecté'
+    : q ? (q.limit ? `${fmtSize(q.usage)} utilisés sur ${fmtSize(q.limit)}, ${fmtSize(Math.max(0, q.limit - q.usage))} libres (${pct.toFixed(0)} %)` : `${fmtSize(q.usage)} utilisés (espace illimité)`)
+    : d.problem ? 'Espace inconnu : Google refuse la lecture (voir plus bas)' : 'Lecture en cours…';
 }
 
 // ---------- activité ----------
@@ -1682,8 +1695,17 @@ function renderDrive(d) {
   if (!prev?.connected && d.connected && prev) toast(`Google Drive connecté${d.email ? ` : ${d.email}` : ''}`, 'ok');
   $('#drvWho').textContent = d.name ? `${d.name} (${d.email})` : d.email || 'Compte Google';
   const q = d.quota;
-  $('#drvQuota').textContent = q && q.limit ? `${fmtSize(q.usage)} utilisés sur ${fmtSize(q.limit)}, ${fmtSize(Math.max(0, q.limit - q.usage))} libres` : q ? `${fmtSize(q.usage)} utilisés (espace illimité)` : '';
-  $('#drvFill').style.width = q && q.limit ? `${Math.min(100, (q.usage / q.limit) * 100).toFixed(1)}%` : '0%';
+  $('#drvQuota').textContent = q && q.limit ? `${fmtSize(Math.max(0, q.limit - q.usage))} libres sur ${fmtSize(q.limit)}` : q ? `${fmtSize(q.usage)} utilisés` : '';
+  const pb = d.connected ? d.problem : null;
+  $('#drvProblem').hidden = !pb;
+  if (pb) {
+    $('#drvProblemTxt').textContent = pb.code === 'api-disabled'
+      ? `${pb.msg} Ouvrez la page ci-dessous avec le compte qui a créé le projet, cliquez sur « Activer », attendez une minute, puis « Réessayer ». Sans cela, rien ne peut être envoyé sur le Drive.`
+      : `Google refuse la lecture du Drive : ${pb.msg}`;
+    $('#drvProblemFix').hidden = !pb.url;
+    if (pb.url) $('#drvProblemFix').href = pb.url;
+  }
+  renderDriveSpace(d);
   $('#drvAuto').setAttribute('aria-checked', String(!!d.auto));
   const jobs = d.jobs || [];
   $('#drvJobs').hidden = !jobs.length;
@@ -1698,6 +1720,15 @@ function renderDrive(d) {
     toast(err ? `Google Drive : ${err} envoi${err > 1 ? 's' : ''} en échec (Réglages, Stockage)` : 'Envoi sur Google Drive terminé', err ? 'err' : 'ok');
   }
 }
+$('#drvRetry').addEventListener('click', async () => {
+  const b = $('#drvRetry');
+  b.disabled = true;
+  try {
+    const d = await api('GET', '/api/drive?refresh=1');
+    renderDrive(d);
+    toast(d.problem ? 'Google refuse toujours : l\'activation peut prendre quelques minutes' : 'Google Drive répond', d.problem ? 'err' : 'ok');
+  } catch (e) { toast(e.message, 'err'); } finally { b.disabled = false; }
+});
 $('#drvConfig').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {

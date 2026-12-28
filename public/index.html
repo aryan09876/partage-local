@@ -39,6 +39,8 @@
         <span class="sb-st-head"><svg viewBox="0 0 24 24"><path d="M4 13h16v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 13l2.5-7h11L20 13"/><path d="M8 17h.01"/></svg><strong>Stockage</strong><span class="sb-st-more">Détail</span></span>
         <span class="sub" id="diskText">—</span>
         <span class="meter"><i id="diskFill"></i></span>
+        <span class="sub" id="diskDriveText" hidden></span>
+        <span class="meter drv" id="diskDriveMeter" hidden><i id="diskDriveFill"></i></span>
       </button>
     </div>
   </aside>
@@ -235,8 +237,15 @@
 
         <div class="rub" data-rub-panel="storage" hidden>
           <div class="card">
-            <div class="card-h split"><span><h2>Serveur</h2><p id="stSub">—</p></span><button class="btn outline" id="storageOpen">Voir le détail</button></div>
-            <span class="meter wide"><i id="stFill"></i></span>
+            <div class="card-h split"><span><h2>Espace de stockage</h2><p>Le disque du serveur et, s'il est connecté, votre Google Drive.</p></span><button class="btn outline" id="storageOpen">Voir le détail</button></div>
+            <div class="st-row">
+              <div class="st-line"><strong>Serveur</strong><span class="muted-txt" id="stSub">—</span></div>
+              <span class="meter wide"><i id="stFill"></i></span>
+            </div>
+            <div class="st-row">
+              <div class="st-line"><strong>Google Drive</strong><span class="muted-txt" id="stDrvSub">Non connecté</span></div>
+              <span class="meter wide drv" id="stDrvMeter" hidden><i id="stDrvFill"></i></span>
+            </div>
           </div>
           <div class="card">
             <div class="card-h"><h2>Nettoyage automatique</h2><p>Pour que les secrets ne traînent pas.</p></div>
@@ -271,7 +280,10 @@
             </div>
             <div class="drv-step" id="drvOn" hidden>
               <div class="sel-row"><span class="rs-t"><strong id="drvWho"></strong><span class="muted-txt" id="drvQuota"></span></span><button class="btn outline" id="drvOff">Déconnecter</button></div>
-              <span class="meter wide"><i id="drvFill"></i></span>
+              <div class="drv-problem" id="drvProblem" hidden>
+                <span id="drvProblemTxt"></span>
+                <span class="drv-problem-act"><a class="btn primary sm" id="drvProblemFix" target="_blank" rel="noopener" hidden>Activer l'API Google Drive</a><button type="button" class="btn outline sm" id="drvRetry">Réessayer</button></span>
+              </div>
               <div class="sw-row"><span class="rs-t"><strong>Copier automatiquement les nouveaux fichiers</strong><span class="muted-txt">Chaque fichier reçu sur le serveur est aussi envoyé dans le dossier « Partage » du Drive.</span></span><button type="button" class="switch" id="drvAuto" role="switch" aria-checked="false" aria-label="Copie automatique vers Google Drive"><i></i></button></div>
               <p class="muted-txt">Pour envoyer un fichier ou un dossier existant : menu ⋯ du fichier, « Envoyer sur Google Drive ». Partage ne voit sur le Drive que les fichiers qu'il y a envoyés.</p>
               <div class="drv-jobs" id="drvJobs" hidden><div class="pop-head"><strong>Envois vers Drive</strong><button class="link" id="drvClear" type="button">Effacer les terminés</button></div><ul class="dev-list" id="drvJobList"></ul></div>

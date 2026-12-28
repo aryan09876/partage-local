@@ -11,7 +11,8 @@ import net from 'node:net';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PW = 'mot-de-passe-test';
 let dir; let child; let base; let cookie = ''; let google;
-const fake = { approved: false, folders: [], uploads: {}, files: [], polls: 0 };
+const fake = { approved: false, folders: [], uploads: {}, files: [], polls: 0, aboutOff: false };
+const idToken = (email) => `x.${Buffer.from(JSON.stringify({ email })).toString('base64url')}.y`;
 const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => res(p)); }); });
 const body = (r) => new Promise((res) => { const c = []; r.on('data', (x) => c.push(x)); r.on('end', () => res(Buffer.concat(c))); });
 
@@ -34,12 +35,13 @@ before(async () => {
     const send = (code, o, headers = {}) => { rs.writeHead(code, { 'content-type': 'application/json', ...headers }); rs.end(JSON.stringify(o)); };
     const form = Object.fromEntries(new URLSearchParams(b.toString()));
     if (u.pathname === '/device/code' && form.client_id?.startsWith('999')) return send(401, { error: 'invalid_client', error_description: "Only clients of type 'TVs and Limited Input devices' can use the OAuth 2.0 flow" });
-    if (u.pathname === '/token' && form.grant_type === 'authorization_code') return form.code === 'bon-code' && form.redirect_uri?.endsWith('/api/drive/callback') ? send(200, { access_token: 'acc-3', refresh_token: 'ref-web', expires_in: 3600 }) : send(400, { error: 'invalid_grant' });
+    if (u.pathname === '/token' && form.grant_type === 'authorization_code') return form.code === 'bon-code' && form.redirect_uri?.endsWith('/api/drive/callback') ? send(200, { access_token: 'acc-3', refresh_token: 'ref-web', expires_in: 3600, id_token: idToken('autre@example.com') }) : send(400, { error: 'invalid_grant' });
     if (u.pathname === '/device/code') return send(200, { device_code: 'dev-1', user_code: 'ABCD-EFGH', verification_url: 'https://www.google.com/device', interval: 1, expires_in: 60 });
     if (u.pathname === '/token' && form.grant_type?.endsWith('device_code')) { fake.polls++; return fake.approved ? send(200, { access_token: 'acc-1', refresh_token: 'ref-1', expires_in: 3600 }) : send(428, { error: 'authorization_pending' }); }
     if (u.pathname === '/token' && form.grant_type === 'refresh_token') return send(200, { access_token: 'acc-2', expires_in: 3600 });
     if (u.pathname === '/revoke') return send(200, {});
     if (rq.headers.authorization?.startsWith('Bearer acc-') !== true) return send(401, { error: { message: 'jeton' } });
+    if (u.pathname === '/drive/v3/about' && fake.aboutOff) return send(403, { error: { code: 403, message: 'Google Drive API has not been used in project 123456 before or it is disabled.' } });
     if (u.pathname === '/drive/v3/about') return send(200, { user: { emailAddress: 'eleve@example.com', displayName: 'Élève' }, storageQuota: { limit: '16106127360', usage: '1000', usageInDrive: '500' } });
     if (u.pathname === '/drive/v3/files' && rq.method === 'POST') { const m = JSON.parse(b); fake.folders.push(m); return send(200, { id: `dossier-${fake.folders.length}` }); }
     if (u.pathname === '/upload/drive/v3/files' && rq.method === 'POST') {
@@ -159,4 +161,22 @@ test('Drive : client « Application Web » : redirection vers Google puis retour
   assert.equal(s.web, true);
   const anon = await fetch(`${base}/api/drive/callback?state=x&code=y`, { redirect: 'manual' });
   assert.match(anon.headers.get('location'), /^\/login\?next=/, 'sans session : connexion à Partage puis retour');
+});
+
+test('Drive : API désactivée dans le projet : l\'erreur et le compte restent visibles', async () => {
+  await req('/api/drive', { method: 'DELETE' });
+  fake.aboutOff = true;
+  const c = (await req('/api/drive/connect', { method: 'POST', json: {} })).json;
+  const state = new URL(c.authUrl).searchParams.get('state');
+  await fetch(`${base}/api/drive/callback?state=${state}&code=bon-code`, { headers: { cookie }, redirect: 'manual' });
+  let s = (await req('/api/drive')).json;
+  assert.equal(s.connected, true);
+  assert.equal(s.email, 'autre@example.com', 'adresse lue dans le jeton d\'identité');
+  assert.equal(s.quota, null);
+  assert.equal(s.problem?.code, 'api-disabled');
+  assert.match(s.problem.url, /drive\.googleapis\.com\?project=123456$/);
+  fake.aboutOff = false;
+  s = (await req('/api/drive?refresh=1')).json;
+  assert.equal(s.problem, null);
+  assert.ok(s.quota?.limit > 0, 'espace du Drive lu une fois l\'API activée');
 });

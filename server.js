@@ -1542,13 +1542,20 @@ let driveTok = null; // { token, exp }
 let drivePending = null; // connexion en cours : { userCode, url, deviceCode, interval, exp }
 const driveJobs = new Map(); // id → { id, rel, name, size, sent, state, error, by }
 let driveQuota = null;
+// dernier refus de Google en lisant le compte (ex. API Drive désactivée dans le projet), affiché dans Réglages
+let driveProblem = null;
+let driveInfoAt = 0;
+// adresse du compte lue dans le jeton d'identité (portée « email ») : connue même si l'API Drive refuse
+function emailFromIdToken(idt) {
+  try { return JSON.parse(Buffer.from(String(idt).split('.')[1], 'base64url').toString()).email || ''; } catch { return ''; }
+}
 const DRIVE_FOLDER = 'application/vnd.google-apps.folder';
 
 function pubDrive() {
   const d = drive.data;
   return {
     configured: !!(d.clientId && d.clientSecret), clientId: d.clientId ? `${d.clientId.slice(0, 12)}…` : '', web: !!d.web, redirectUri: driveRedirect(),
-    connected: !!d.refreshToken, email: d.email || '', name: d.name || '', auto: !!d.auto, quota: driveQuota,
+    connected: !!d.refreshToken, email: d.email || '', name: d.name || '', auto: !!d.auto, quota: driveQuota, problem: d.refreshToken ? driveProblem : null,
     pending: drivePending && drivePending.exp > Date.now() ? { userCode: drivePending.userCode, url: drivePending.url, exp: drivePending.exp } : null,
     jobs: [...driveJobs.values()].slice(-30),
   };
@@ -1594,7 +1601,20 @@ async function driveJson(url, opt) {
   return j;
 }
 async function refreshDriveInfo() {
-  const j = await driveJson(`${DRIVE_API}/drive/v3/about?fields=user(emailAddress,displayName),storageQuota`);
+  driveInfoAt = Date.now();
+  let j;
+  try {
+    j = await driveJson(`${DRIVE_API}/drive/v3/about?fields=user(emailAddress,displayName),storageQuota`);
+  } catch (e) {
+    const msg = String(e.message || e);
+    const proj = /project[= ](\d+)/.exec(msg)?.[1] || '';
+    driveProblem = /has not been used in project|is disabled|accessNotConfigured|SERVICE_DISABLED/i.test(msg)
+      ? { code: 'api-disabled', msg: 'L\'API Google Drive n\'est pas activée dans le projet Google Cloud de ce client.', url: `https://console.cloud.google.com/apis/library/drive.googleapis.com${proj ? `?project=${proj}` : ''}` }
+      : { code: 'other', msg: msg.replace(/^Google Drive : /, '').slice(0, 300) };
+    driveChanged();
+    throw e;
+  }
+  driveProblem = null;
   drive.data.email = j.user?.emailAddress || drive.data.email;
   drive.data.name = j.user?.displayName || drive.data.name;
   drive.save();
@@ -1718,6 +1738,7 @@ async function driveConnect() {
     const t2 = await gpost(`${GOOGLE_OAUTH}/token`, { client_id: d.clientId, client_secret: d.clientSecret, device_code: p.deviceCode, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }).catch(() => ({ ok: false, j: { error: 'network' } }));
     if (t2.ok && t2.j.refresh_token) {
       d.refreshToken = t2.j.refresh_token;
+      d.email = emailFromIdToken(t2.j.id_token) || d.email;
       drive.save();
       driveTok = { token: t2.j.access_token, exp: Date.now() + (t2.j.expires_in || 3600) * 1000 };
       drivePending = null;
@@ -1762,6 +1783,8 @@ async function handleDriveCallback(req, res, url) {
   const r = await gpost(`${GOOGLE_OAUTH}/token`, { client_id: d.clientId, client_secret: d.clientSecret, code: url.searchParams.get('code') || '', redirect_uri: driveRedirect(), grant_type: 'authorization_code' });
   if (!r.ok || !r.j.refresh_token) return back(false, `Google refuse le code : ${r.j.error_description || r.j.error || 'pas de jeton de longue durée'}`);
   d.refreshToken = r.j.refresh_token;
+  d.email = emailFromIdToken(r.j.id_token) || d.email;
+  delete d.name;
   drive.save();
   driveTok = { token: r.j.access_token, exp: Date.now() + (r.j.expires_in || 3600) * 1000 };
   await refreshDriveInfo().catch(() => {});
@@ -1773,7 +1796,9 @@ async function handleDriveCallback(req, res, url) {
 async function handleDrive(req, res, url, sub) {
   const m = req.method;
   if (m === 'GET' && !sub) {
-    if (drive.data.refreshToken && !driveQuota) await refreshDriveInfo().catch(() => {});
+    // relit le compte s'il manque (au plus toutes les 20 s), ou sur demande (« Réessayer »)
+    const again = url.searchParams.get('refresh') === '1' || Date.now() - driveInfoAt > 20e3;
+    if (drive.data.refreshToken && (!driveQuota || url.searchParams.get('refresh') === '1') && again) await refreshDriveInfo().catch(() => {});
     return sendJson(res, 200, pubDrive());
   }
   if (m === 'PUT' && sub === 'config') {
@@ -1829,6 +1854,7 @@ async function handleDrive(req, res, url, sub) {
     for (const k of ['refreshToken', 'email', 'name', 'folders', 'auto', ...(forget ? ['clientId', 'clientSecret'] : [])]) delete drive.data[k];
     driveTok = null;
     driveQuota = null;
+    driveProblem = null;
     drivePending = null;
     drive.save();
     log(userOf(req, url), 'login', 'a déconnecté Google Drive');
