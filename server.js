@@ -1533,6 +1533,7 @@ async function handleLogin(req, res, url) {
 // Les identifiants et le jeton restent dans data/drive.json (droits 600) et ne sont jamais envoyés aux navigateurs.
 const GOOGLE_OAUTH = (process.env.GOOGLE_OAUTH_BASE || 'https://oauth2.googleapis.com').replace(/\/+$/, '');
 const GOOGLE_AUTH_PAGE = process.env.GOOGLE_AUTH_PAGE || 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_USERINFO = process.env.GOOGLE_USERINFO || (process.env.GOOGLE_OAUTH_BASE ? `${GOOGLE_OAUTH}/userinfo` : 'https://openidconnect.googleapis.com/v1/userinfo');
 const webStates = new Map(); // connexion par redirection (client « Web ») : state → expiration
 const DRIVE_API = (process.env.DRIVE_API_BASE || 'https://www.googleapis.com').replace(/\/+$/, '');
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file openid email';
@@ -1611,6 +1612,11 @@ async function refreshDriveInfo() {
     driveProblem = /has not been used in project|is disabled|accessNotConfigured|SERVICE_DISABLED/i.test(msg)
       ? { code: 'api-disabled', msg: 'L\'API Google Drive n\'est pas activée dans le projet Google Cloud de ce client.', url: `https://console.cloud.google.com/apis/library/drive.googleapis.com${proj ? `?project=${proj}` : ''}` }
       : { code: 'other', msg: msg.replace(/^Google Drive : /, '').slice(0, 300) };
+    // l'adresse du compte reste lisible sans l'API Drive (portée « email »)
+    if (!drive.data.email) {
+      const u = await gfetch(GOOGLE_USERINFO).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+      if (u.email) { drive.data.email = u.email; drive.save(); }
+    }
     driveChanged();
     throw e;
   }
