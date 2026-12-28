@@ -1532,6 +1532,8 @@ async function handleLogin(req, res, url) {
 // Portée drive.file : Partage ne voit que les fichiers qu'il a lui-même envoyés sur le Drive.
 // Les identifiants et le jeton restent dans data/drive.json (droits 600) et ne sont jamais envoyés aux navigateurs.
 const GOOGLE_OAUTH = (process.env.GOOGLE_OAUTH_BASE || 'https://oauth2.googleapis.com').replace(/\/+$/, '');
+const GOOGLE_AUTH_PAGE = process.env.GOOGLE_AUTH_PAGE || 'https://accounts.google.com/o/oauth2/v2/auth';
+const webStates = new Map(); // connexion par redirection (client « Web ») : state → expiration
 const DRIVE_API = (process.env.DRIVE_API_BASE || 'https://www.googleapis.com').replace(/\/+$/, '');
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file openid email';
 const DRIVE_CHUNK = 16 << 20; // multiple de 256 Kio, comme l'exige l'envoi par reprise de Google
@@ -1545,7 +1547,7 @@ const DRIVE_FOLDER = 'application/vnd.google-apps.folder';
 function pubDrive() {
   const d = drive.data;
   return {
-    configured: !!(d.clientId && d.clientSecret), clientId: d.clientId ? `${d.clientId.slice(0, 12)}…` : '',
+    configured: !!(d.clientId && d.clientSecret), clientId: d.clientId ? `${d.clientId.slice(0, 12)}…` : '', web: !!d.web, redirectUri: driveRedirect(),
     connected: !!d.refreshToken, email: d.email || '', name: d.name || '', auto: !!d.auto, quota: driveQuota,
     pending: drivePending && drivePending.exp > Date.now() ? { userCode: drivePending.userCode, url: drivePending.url, exp: drivePending.exp } : null,
     jobs: [...driveJobs.values()].slice(-30),
@@ -1698,7 +1700,10 @@ async function driveUpload(job, again = true) {
 async function driveConnect() {
   const d = drive.data;
   if (!d.clientId || !d.clientSecret) throw new HttpError(409, 'Enregistrez d\'abord l\'ID client et le secret Google');
+  if (d.web) return driveWebStart();
   const r = await gpost(`${GOOGLE_OAUTH}/device/code`, { client_id: d.clientId, scope: DRIVE_SCOPE });
+  // client de type « Application Web » : connexion par redirection vers Google puis retour sur Partage
+  if (!r.ok && /TVs and Limited Input/i.test(r.j.error_description || '')) { d.web = true; drive.save(); return driveWebStart(); }
   if (!r.ok) {
     const why = { invalid_client: 'cet ID client n\'existe pas chez Google', unauthorized_client: 'cet ID client n\'est pas du type « TV et appareils à entrée limitée »', invalid_scope: 'l\'API Google Drive n\'est pas autorisée pour ce projet' }[r.j.error];
     throw new HttpError(502, `Google refuse la connexion : ${why || r.j.error_description || r.j.error || r.status}. Vérifiez les identifiants dans la Google Cloud Console.`);
@@ -1731,6 +1736,39 @@ async function driveConnect() {
   driveChanged();
   return pubDrive();
 }
+// adresse de retour à déclarer dans la Google Cloud Console (« URI de redirection autorisés »)
+const driveRedirect = () => `${publicUrl || PUBLIC_URL_ENV || `https://localhost:${PORT}`}/api/drive/callback`;
+function driveWebStart() {
+  const state = crypto.randomBytes(18).toString('base64url');
+  const now = Date.now();
+  for (const [s, exp] of webStates) if (exp < now) webStates.delete(s);
+  webStates.set(state, now + 15 * 60e3);
+  const q = new URLSearchParams({
+    client_id: drive.data.clientId, redirect_uri: driveRedirect(), response_type: 'code', scope: DRIVE_SCOPE,
+    access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state,
+  });
+  return { ...pubDrive(), authUrl: `${GOOGLE_AUTH_PAGE}?${q}`, redirectUri: driveRedirect() };
+}
+async function handleDriveCallback(req, res, url) {
+  const back = (ok, msg) => { res.writeHead(302, { location: `/?drive=${ok ? 'ok' : 'err'}${msg ? `&msg=${encodeURIComponent(msg)}` : ''}`, 'cache-control': 'no-store' }); res.end(); };
+  const state = url.searchParams.get('state') || '';
+  const exp = webStates.get(state);
+  if (!exp || exp < Date.now()) return back(false, 'Lien de connexion expiré : recommencez depuis Réglages, Stockage');
+  webStates.delete(state);
+  const err = url.searchParams.get('error');
+  if (err) return back(false, err === 'access_denied' ? 'Accès refusé par Google (compte absent des utilisateurs test, ou autorisation refusée)' : `Google : ${err}`);
+  const d = drive.data;
+  const r = await gpost(`${GOOGLE_OAUTH}/token`, { client_id: d.clientId, client_secret: d.clientSecret, code: url.searchParams.get('code') || '', redirect_uri: driveRedirect(), grant_type: 'authorization_code' });
+  if (!r.ok || !r.j.refresh_token) return back(false, `Google refuse le code : ${r.j.error_description || r.j.error || 'pas de jeton de longue durée'}`);
+  d.refreshToken = r.j.refresh_token;
+  drive.save();
+  driveTok = { token: r.j.access_token, exp: Date.now() + (r.j.expires_in || 3600) * 1000 };
+  await refreshDriveInfo().catch(() => {});
+  log(d.email || 'Google Drive', 'login', `a connecté Google Drive${d.email ? ` (${d.email})` : ''}`);
+  driveChanged();
+  return back(true);
+}
+
 async function handleDrive(req, res, url, sub) {
   const m = req.method;
   if (m === 'GET' && !sub) {
@@ -1744,6 +1782,7 @@ async function handleDrive(req, res, url, sub) {
     if (!/^[\w.-]{10,200}\.apps\.googleusercontent\.com$/.test(clientId)) throw new HttpError(400, 'ID client invalide : il finit par .apps.googleusercontent.com');
     if (!/^[\w-]{10,200}$/.test(clientSecret)) throw new HttpError(400, 'Secret client invalide');
     Object.assign(drive.data, { clientId, clientSecret });
+    delete drive.data.web;
     delete drive.data.refreshToken;
     driveTok = null;
     drive.save();
@@ -1752,6 +1791,7 @@ async function handleDrive(req, res, url, sub) {
     return sendJson(res, 200, pubDrive());
   }
   if (m === 'POST' && sub === 'connect') return sendJson(res, 200, await driveConnect());
+  if (m === 'GET' && sub === 'callback') return handleDriveCallback(req, res, url);
   if (m === 'PUT' && sub === 'settings') {
     const b = await readJson(req, 4096);
     if (b.auto !== undefined) drive.data.auto = !!b.auto;
@@ -2038,7 +2078,7 @@ async function route(req, res) {
   }
   const sess = key ? null : sessionOf(req);
   if (!key && auth && !sess) {
-    if (p.startsWith('/api/')) throw new HttpError(401, 'Session expirée, reconnectez-vous');
+    if (p.startsWith('/api/') && p !== '/api/drive/callback') throw new HttpError(401, 'Session expirée, reconnectez-vous');
     const next = p === '/' ? '' : `?next=${encodeURIComponent(req.url)}`;
     res.writeHead(302, { location: `/login${next}`, 'cache-control': 'no-store' });
     return res.end();
@@ -2054,7 +2094,7 @@ async function route(req, res) {
     return sendJson(res, 200, { ok: true });
   }
   if (m === 'GET' && p === '/api/devices') return sendJson(res, 200, { devices: devicesList(req) });
-  const drm = /^\/api\/drive(?:\/(config|connect|settings|send|jobs))?$/.exec(p);
+  const drm = /^\/api\/drive(?:\/(config|connect|settings|send|jobs|callback))?$/.exec(p);
   if (drm) return handleDrive(req, res, url, drm[1] || null);
   if (m === 'DELETE' && p === '/api/devices') return handleDevicesDelete(req, res, url, null);
   const dvm = /^\/api\/devices\/([A-Za-z0-9_-]{12,24})$/.exec(p);

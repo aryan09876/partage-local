@@ -285,3 +285,5 @@ dialog { border-radius: calc(var(--r) * 1.4); }
 .drv-jobs { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid var(--sep); }
 .dev-list .dot.err { background: var(--red); }
 .drv-step .link { align-self: flex-start; padding: 0; font-size: 13px; }
+.drv-web { display: flex; flex-direction: column; gap: 8px; }
+.drv-web b { color: var(--label); }

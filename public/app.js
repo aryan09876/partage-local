@@ -1669,6 +1669,8 @@ function renderDrive(d) {
   $('#drvBadge').textContent = 'Connecté';
   $('#drvSub').textContent = d.connected ? 'Les fichiers envoyés vont dans le dossier « Partage » de votre Drive, avec les mêmes sous-dossiers.' : 'Copiez des fichiers du serveur sur votre Drive (15 Go offerts par Google).';
   $('#drvIdShort').textContent = d.clientId;
+  $('#drvWeb').hidden = !d.web;
+  $('#drvRedirect').value = d.redirectUri || '';
   $('#drvCode').hidden = !d.pending;
   if (d.pending) {
     $('#drvUserCode').textContent = d.pending.userCode;
@@ -1708,7 +1710,16 @@ $('#drvConfig').addEventListener('submit', async (e) => {
 });
 $('#drvGo').addEventListener('click', async () => {
   $('#drvGo').disabled = true;
-  try { renderDrive(await api('POST', '/api/drive/connect', {})); } catch (err) { toast(err.message, 'err'); } finally { $('#drvGo').disabled = false; }
+  try {
+    const d = await api('POST', '/api/drive/connect', {});
+    if (d.authUrl) { location.href = d.authUrl; return; } // client Web : page de Google, puis retour sur Partage
+    renderDrive(d);
+  } catch (err) { toast(err.message, 'err'); } finally { $('#drvGo').disabled = false; }
+});
+$('#drvRedirectCopy').addEventListener('click', async () => {
+  const ok = await copyText($('#drvRedirect').value);
+  $('#drvRedirectCopy').textContent = ok ? 'Copié ✓' : 'Échec';
+  setTimeout(() => { $('#drvRedirectCopy').textContent = 'Copier'; }, 1500);
 });
 $('#drvEdit').addEventListener('click', () => { drvEditing = true; renderDrive(driveState); $('#drvId').focus(); });
 $('#drvAuto').addEventListener('click', async () => {
@@ -2302,6 +2313,18 @@ viewer.addEventListener('touchend', (e) => {
 // ---------- démarrage ----------
 $('#host').textContent = location.host;
 setWho();
+// retour de la page de connexion Google (client Web)
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has('drive')) {
+    section = 'settings';
+    history.replaceState(null, '', location.pathname + location.hash);
+    setTimeout(() => {
+      setRubric('storage');
+      toast(q.get('drive') === 'ok' ? 'Google Drive connecté' : q.get('msg') || 'Connexion Google impossible', q.get('drive') === 'ok' ? 'ok' : 'err');
+    }, 0);
+  }
+}
 setSection(section);
 connect();
 api('GET', '/api/drive').then(renderDrive, () => {});

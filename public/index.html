@@ -257,6 +257,10 @@
             </form>
             <div class="drv-step" id="drvConnect" hidden>
               <div class="row-split"><span class="muted-txt">Identifiants enregistrés (<span id="drvIdShort"></span>). Il reste à autoriser votre compte Google.</span><button class="btn primary" id="drvGo">Connecter mon compte Google</button></div>
+              <div class="drv-web" id="drvWeb" hidden>
+                <span class="muted-txt">Client « Application Web » : Google s'ouvre, vous acceptez, puis vous revenez ici. Dans la Google Cloud Console, ce client doit avoir cette adresse dans <b>URI de redirection autorisés</b> :</span>
+                <div class="copyline"><input class="input mono" id="drvRedirect" readonly aria-label="URI de redirection"><button type="button" class="btn outline" id="drvRedirectCopy">Copier</button></div>
+              </div>
               <div class="drv-code" id="drvCode" hidden>
                 <span>Sur n'importe quel appareil, ouvrez <a id="drvUrl" target="_blank" rel="noopener">google.com/device</a> et saisissez :</span>
                 <strong class="drv-user-code" id="drvUserCode"></strong>

@@ -33,6 +33,8 @@ before(async () => {
     const b = await body(rq);
     const send = (code, o, headers = {}) => { rs.writeHead(code, { 'content-type': 'application/json', ...headers }); rs.end(JSON.stringify(o)); };
     const form = Object.fromEntries(new URLSearchParams(b.toString()));
+    if (u.pathname === '/device/code' && form.client_id?.startsWith('999')) return send(401, { error: 'invalid_client', error_description: "Only clients of type 'TVs and Limited Input devices' can use the OAuth 2.0 flow" });
+    if (u.pathname === '/token' && form.grant_type === 'authorization_code') return form.code === 'bon-code' && form.redirect_uri?.endsWith('/api/drive/callback') ? send(200, { access_token: 'acc-3', refresh_token: 'ref-web', expires_in: 3600 }) : send(400, { error: 'invalid_grant' });
     if (u.pathname === '/device/code') return send(200, { device_code: 'dev-1', user_code: 'ABCD-EFGH', verification_url: 'https://www.google.com/device', interval: 1, expires_in: 60 });
     if (u.pathname === '/token' && form.grant_type?.endsWith('device_code')) { fake.polls++; return fake.approved ? send(200, { access_token: 'acc-1', refresh_token: 'ref-1', expires_in: 3600 }) : send(428, { error: 'authorization_pending' }); }
     if (u.pathname === '/token' && form.grant_type === 'refresh_token') return send(200, { access_token: 'acc-2', expires_in: 3600 });
@@ -134,4 +136,26 @@ test('Drive : une clé d\'accès ne peut pas y toucher ; déconnexion', async ()
   const d = await req('/api/drive', { method: 'DELETE' });
   assert.equal(d.json.connected, false);
   assert.equal(d.json.configured, true, 'les identifiants restent pour se reconnecter');
+});
+
+test('Drive : client « Application Web » : redirection vers Google puis retour sur Partage', async () => {
+  await req('/api/drive/config', { method: 'PUT', json: { clientId: '999999999999-webclientwebclientwebclient00.apps.googleusercontent.com', clientSecret: 'GOCSPX-web_de_test' } });
+  const c = (await req('/api/drive/connect', { method: 'POST', json: {} })).json;
+  assert.ok(c.authUrl, 'adresse de la page Google');
+  const au = new URL(c.authUrl);
+  assert.equal(au.searchParams.get('access_type'), 'offline');
+  assert.ok(au.searchParams.get('redirect_uri').endsWith('/api/drive/callback'));
+  const state = au.searchParams.get('state');
+  const bad = await fetch(`${base}/api/drive/callback?state=faux&code=bon-code`, { headers: { cookie }, redirect: 'manual' });
+  assert.match(bad.headers.get('location'), /drive=err/);
+  const ok = await fetch(`${base}/api/drive/callback?state=${state}&code=bon-code`, { headers: { cookie }, redirect: 'manual' });
+  assert.equal(ok.status, 302);
+  assert.equal(ok.headers.get('location'), '/?drive=ok');
+  const again = await fetch(`${base}/api/drive/callback?state=${state}&code=bon-code`, { headers: { cookie }, redirect: 'manual' });
+  assert.match(again.headers.get('location'), /drive=err/, 'un lien de retour ne sert qu\'une fois');
+  const s = (await req('/api/drive')).json;
+  assert.equal(s.connected, true);
+  assert.equal(s.web, true);
+  const anon = await fetch(`${base}/api/drive/callback?state=x&code=y`, { redirect: 'manual' });
+  assert.match(anon.headers.get('location'), /^\/login\?next=/, 'sans session : connexion à Partage puis retour');
 });
