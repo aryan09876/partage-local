@@ -377,6 +377,7 @@ function renderSelection() {
   const size = files.reduce((s, e) => s + e.size, 0);
   $('#selTxt').textContent = `${n} sélectionné${n > 1 ? 's' : ''}${files.length ? ` · ${fmtSize(size)}` : ''}`;
   $('#selShare').hidden = n === 0;
+  $('#selDrive').hidden = n === 0 || !driveState?.connected;
   $('#selDl').querySelector('span').textContent = n === 1 && !items[0]?.dir ? 'Télécharger' : 'Télécharger (ZIP)';
 }
 const selectedEntries = () => entries.filter((e) => selected.has(join(cwd, e.name)));
@@ -393,6 +394,7 @@ $('#selDl').addEventListener('click', () => {
   if (items.length === 1 && !items[0].dir) clickLink(fileUrl(join(cwd, items[0].name)));
   else downloadZip(items.map((e) => join(cwd, e.name)));
 });
+$('#selDrive').addEventListener('click', () => { sendToDrive(selectedEntries().map((e) => join(cwd, e.name))); clearSelection(); });
 $('#selShare').addEventListener('click', () => {
   const items = selectedEntries();
   if (items.length) openShare(items.map((e) => join(cwd, e.name)));
@@ -493,6 +495,7 @@ function menuFor(e) {
   }
   items.push(['Sélectionner', I.check, () => { selected.add(rel); renderSelection(); }]);
   items.push(['Étiquettes…', I.tag, () => openTags(`f:${rel}`, e.name)]);
+  if (driveState?.connected) items.push(['Envoyer sur Google Drive', I.share, () => sendToDrive([rel])]);
   items.push('-');
   items.push(['Renommer…', I.edit, () => renameItem(rel)]);
   items.push(['Supprimer…', I.del, () => deleteItems([rel]), 'danger']);
@@ -1182,6 +1185,7 @@ function connect() {
       case 'clip-del': clipsList = clipsList.filter((c) => c.id !== ev.id); revealed.delete(ev.id); renderClips(); break;
       case 'clip-copied': { const c = clipsList.find((x) => x.id === ev.id); if (c) { c.copies = ev.copies; renderClips(); } break; }
       case 'devices': if (section === 'settings' && rubric === 'security') loadSecurity(); break;
+      case 'drive': renderDrive(ev.drive); break;
       case 'note': if (myNotes[ev.code]) { if (ev.deleted) { delete myNotes[ev.code]; nkeys.del(ev.code); renderNotes(); } else refreshNote(ev.code); } break;
       case 'presence': renderPresence(ev.users, ev.count); break;
       case 'stats': renderStats(ev.stats); break;
@@ -1482,6 +1486,7 @@ let rubric = 'general';
 function setRubric(r) {
   rubric = RUBRICS[r] ? r : 'general';
   if (rubric === 'security') loadSecurity();
+  if (rubric === 'storage') loadDrive();
   $('#rubricLabel').textContent = RUBRICS[rubric];
   for (const b of $('#rubricMenu').children) b.setAttribute('aria-checked', String(b.dataset.rub === rubric));
   for (const p of document.querySelectorAll('[data-rub-panel]')) p.hidden = p.dataset.rubPanel !== rubric;
@@ -1648,6 +1653,79 @@ $('#keyList').addEventListener('click', async (e) => {
   if (!ok) return;
   try { await api('DELETE', `/api/keys/${li.dataset.id}`); toast('Clé révoquée', 'ok'); $('#keyNew').hidden = true; loadSecurity(); } catch (err) { toast(err.message, 'err'); }
 });
+
+// ---------- Google Drive ----------
+let driveState = null;
+let drvEditing = false;
+async function loadDrive() { try { renderDrive(await api('GET', '/api/drive')); } catch (err) { toast(err.message, 'err'); } }
+function renderDrive(d) {
+  const prev = driveState;
+  driveState = d;
+  const step = d.connected ? 'on' : d.configured && !drvEditing ? 'connect' : 'config';
+  $('#drvConfig').hidden = step !== 'config';
+  $('#drvConnect').hidden = step !== 'connect';
+  $('#drvOn').hidden = step !== 'on';
+  $('#drvBadge').hidden = !d.connected;
+  $('#drvBadge').textContent = 'Connecté';
+  $('#drvSub').textContent = d.connected ? 'Les fichiers envoyés vont dans le dossier « Partage » de votre Drive, avec les mêmes sous-dossiers.' : 'Copiez des fichiers du serveur sur votre Drive (15 Go offerts par Google).';
+  $('#drvIdShort').textContent = d.clientId;
+  $('#drvCode').hidden = !d.pending;
+  if (d.pending) {
+    $('#drvUserCode').textContent = d.pending.userCode;
+    $('#drvUrl').href = d.pending.url;
+    $('#drvUrl').textContent = d.pending.url.replace(/^https?:\/\/(www\.)?/, '');
+    $('#drvGo').textContent = 'Nouveau code';
+  } else $('#drvGo').textContent = 'Connecter mon compte Google';
+  if (prev?.pending && !d.pending && !d.connected) toast('Connexion Google annulée ou expirée : demandez un nouveau code', 'err');
+  if (!prev?.connected && d.connected && prev) toast(`Google Drive connecté${d.email ? ` : ${d.email}` : ''}`, 'ok');
+  $('#drvWho').textContent = d.name ? `${d.name} (${d.email})` : d.email || 'Compte Google';
+  const q = d.quota;
+  $('#drvQuota').textContent = q && q.limit ? `${fmtSize(q.usage)} utilisés sur ${fmtSize(q.limit)}, ${fmtSize(Math.max(0, q.limit - q.usage))} libres` : q ? `${fmtSize(q.usage)} utilisés (espace illimité)` : '';
+  $('#drvFill').style.width = q && q.limit ? `${Math.min(100, (q.usage / q.limit) * 100).toFixed(1)}%` : '0%';
+  $('#drvAuto').setAttribute('aria-checked', String(!!d.auto));
+  const jobs = d.jobs || [];
+  $('#drvJobs').hidden = !jobs.length;
+  const LBL = { queued: 'en attente', sending: 'envoi', done: 'envoyé', error: 'échec' };
+  $('#drvJobList').innerHTML = jobs.slice().reverse().map((j) => `<li><span class="dot${j.state === 'error' ? ' err' : j.state === 'done' ? '' : ' off'}"></span>
+    <span class="dl-body"><strong>${esc(j.rel)}</strong><span class="muted-txt">${LBL[j.state]}${j.state === 'sending' && j.size ? `, ${Math.floor((j.sent / j.size) * 100)} % de ${fmtSize(j.size)}` : j.size ? `, ${fmtSize(j.size)}` : ''}${j.error ? ` : ${esc(j.error)}` : ''}</span></span></li>`).join('');
+  // fin d'un lot d'envois : un seul message
+  const busy = jobs.some((j) => j.state === 'queued' || j.state === 'sending');
+  const wasBusy = prev?.jobs?.some((j) => j.state === 'queued' || j.state === 'sending');
+  if (wasBusy && !busy) {
+    const err = jobs.filter((j) => j.state === 'error').length;
+    toast(err ? `Google Drive : ${err} envoi${err > 1 ? 's' : ''} en échec (Réglages, Stockage)` : 'Envoi sur Google Drive terminé', err ? 'err' : 'ok');
+  }
+}
+$('#drvConfig').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const d = await api('PUT', '/api/drive/config', { clientId: $('#drvId').value.trim(), clientSecret: $('#drvSecret').value.trim() });
+    $('#drvSecret').value = '';
+    drvEditing = false;
+    renderDrive(d);
+    toast('Identifiants Google enregistrés', 'ok');
+  } catch (err) { toast(err.message, 'err'); }
+});
+$('#drvGo').addEventListener('click', async () => {
+  $('#drvGo').disabled = true;
+  try { renderDrive(await api('POST', '/api/drive/connect', {})); } catch (err) { toast(err.message, 'err'); } finally { $('#drvGo').disabled = false; }
+});
+$('#drvEdit').addEventListener('click', () => { drvEditing = true; renderDrive(driveState); $('#drvId').focus(); });
+$('#drvAuto').addEventListener('click', async () => {
+  try { renderDrive(await api('PUT', '/api/drive/settings', { auto: !driveState.auto })); } catch (err) { toast(err.message, 'err'); }
+});
+$('#drvClear').addEventListener('click', async () => { try { renderDrive(await api('DELETE', '/api/drive/jobs')); } catch (err) { toast(err.message, 'err'); } });
+$('#drvOff').addEventListener('click', async () => {
+  const ok = await ask({ title: 'Déconnecter Google Drive ?', text: 'Partage n\'enverra plus rien sur le Drive. Les fichiers déjà copiés y restent. Les identifiants sont gardés pour vous reconnecter plus tard.', ok: 'Déconnecter', danger: true });
+  if (!ok) return;
+  try { renderDrive(await api('DELETE', '/api/drive')); toast('Google Drive déconnecté', 'ok'); } catch (err) { toast(err.message, 'err'); }
+});
+async function sendToDrive(rels) {
+  try {
+    const r = await api('POST', '/api/drive/send', { paths: rels });
+    toast(`${r.count} fichier${r.count > 1 ? 's' : ''} en cours d'envoi sur Google Drive`, 'ok');
+  } catch (err) { toast(err.message, 'err'); }
+}
 
 // ---------- stockage : ce qui prend de la place ----------
 const ST_KINDS = [['video', 'Vidéos', 'var(--purple)'], ['image', 'Photos', 'var(--green)'], ['archive', 'Archives et images disque', 'var(--orange)'], ['doc', 'Documents', 'oklch(.6 .14 240)'], ['audio', 'Audio', 'oklch(.66 .15 350)'], ['other', 'Autres fichiers', 'oklch(.72 .09 110)']];
@@ -2226,6 +2304,7 @@ $('#host').textContent = location.host;
 setWho();
 setSection(section);
 connect();
+api('GET', '/api/drive').then(renderDrive, () => {});
 loadMyNotes();
 load();
 // rafraîchit les dates relatives

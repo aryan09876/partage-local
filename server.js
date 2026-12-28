@@ -357,6 +357,7 @@ async function handleComplete(req, res, u) {
     const secs = Math.max(0.001, (Date.now() - u.startedAt) / 1000);
     broadcast({ type: 'upload-done', id: u.id, path: rel });
     log(u.user, 'upload', `a envoyé ${rel} (${fmtSize(u.size)})`);
+    if (drive.data.auto && drive.data.refreshToken) driveQueue([rel], 'copie automatique');
     changed([path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel), u.dir]);
     sendJson(res, 200, { ok: true, path: rel, name: path.basename(final), seconds: secs });
   } catch (e) {
@@ -1526,6 +1527,271 @@ async function handleLogin(req, res, url) {
   log(userOf(req, url), 'login', 's\'est connecté');
   sendJson(res, 200, { ok: true });
 }
+// ---------- Google Drive ----------
+// Connexion par « code d'appareil » (google.com/device) : rien à configurer côté réseau, pas d'adresse de retour.
+// Portée drive.file : Partage ne voit que les fichiers qu'il a lui-même envoyés sur le Drive.
+// Les identifiants et le jeton restent dans data/drive.json (droits 600) et ne sont jamais envoyés aux navigateurs.
+const GOOGLE_OAUTH = (process.env.GOOGLE_OAUTH_BASE || 'https://oauth2.googleapis.com').replace(/\/+$/, '');
+const DRIVE_API = (process.env.DRIVE_API_BASE || 'https://www.googleapis.com').replace(/\/+$/, '');
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file openid email';
+const DRIVE_CHUNK = 16 << 20; // multiple de 256 Kio, comme l'exige l'envoi par reprise de Google
+const drive = jsonStore('drive.json', {}); // { clientId, clientSecret, refreshToken, email, name, folders, auto }
+let driveTok = null; // { token, exp }
+let drivePending = null; // connexion en cours : { userCode, url, deviceCode, interval, exp }
+const driveJobs = new Map(); // id → { id, rel, name, size, sent, state, error, by }
+let driveQuota = null;
+const DRIVE_FOLDER = 'application/vnd.google-apps.folder';
+
+function pubDrive() {
+  const d = drive.data;
+  return {
+    configured: !!(d.clientId && d.clientSecret), clientId: d.clientId ? `${d.clientId.slice(0, 12)}…` : '',
+    connected: !!d.refreshToken, email: d.email || '', name: d.name || '', auto: !!d.auto, quota: driveQuota,
+    pending: drivePending && drivePending.exp > Date.now() ? { userCode: drivePending.userCode, url: drivePending.url, exp: drivePending.exp } : null,
+    jobs: [...driveJobs.values()].slice(-30),
+  };
+}
+const driveChanged = () => broadcast({ type: 'drive', drive: pubDrive() });
+async function gpost(url, form) {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, j };
+}
+async function driveToken(force = false) {
+  if (!force && driveTok && driveTok.exp > Date.now() + 60e3) return driveTok.token;
+  const d = drive.data;
+  if (!d.refreshToken) throw new HttpError(409, 'Google Drive n\'est pas connecté');
+  const r = await gpost(`${GOOGLE_OAUTH}/token`, { client_id: d.clientId, client_secret: d.clientSecret, refresh_token: d.refreshToken, grant_type: 'refresh_token' });
+  if (!r.ok) {
+    if (r.j.error === 'invalid_grant') { // accès retiré depuis le compte Google
+      delete d.refreshToken;
+      drive.save();
+      driveChanged();
+      throw new HttpError(409, 'Google Drive a été déconnecté depuis le compte Google : reconnectez-le dans les Réglages');
+    }
+    throw new HttpError(502, `Google refuse le jeton : ${r.j.error_description || r.j.error || r.status}`);
+  }
+  driveTok = { token: r.j.access_token, exp: Date.now() + (r.j.expires_in || 3600) * 1000 };
+  return driveTok.token;
+}
+async function gfetch(url, opt = {}, retry = true) {
+  const tok = await driveToken();
+  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), authorization: `Bearer ${tok}` } });
+  if (r.status === 401 && retry) { await driveToken(true); return gfetch(url, opt, false); }
+  return r;
+}
+async function driveJson(url, opt) {
+  const r = await gfetch(url, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpError(502, `Google Drive : ${j.error?.message || r.status}`);
+  return j;
+}
+async function refreshDriveInfo() {
+  const j = await driveJson(`${DRIVE_API}/drive/v3/about?fields=user(emailAddress,displayName),storageQuota`);
+  drive.data.email = j.user?.emailAddress || drive.data.email;
+  drive.data.name = j.user?.displayName || drive.data.name;
+  drive.save();
+  const q = j.storageQuota || {};
+  driveQuota = { limit: Number(q.limit) || 0, usage: Number(q.usage) || 0, inDrive: Number(q.usageInDrive) || 0 };
+  return driveQuota;
+}
+// dossier « Partage » sur le Drive, puis les mêmes sous-dossiers que sur le serveur
+async function driveFolderFor(dir) {
+  const d = drive.data;
+  d.folders = d.folders || {};
+  if (d.folders[dir]) return d.folders[dir];
+  const parent = dir ? await driveFolderFor(dirOf(dir)) : null;
+  const name = dir ? path.posix.basename(dir) : 'Partage';
+  const j = await driveJson(`${DRIVE_API}/drive/v3/files?fields=id`, {
+    method: 'POST', headers: { 'content-type': 'application/json; charset=UTF-8' },
+    body: JSON.stringify({ name, mimeType: DRIVE_FOLDER, ...(parent ? { parents: [parent] } : {}) }),
+  });
+  d.folders[dir] = j.id;
+  drive.save();
+  return j.id;
+}
+function driveQueue(rels, why) {
+  for (const rel of rels) {
+    const id = crypto.randomBytes(6).toString('hex');
+    driveJobs.set(id, { id, rel, name: path.posix.basename(rel), size: 0, sent: 0, state: 'queued', error: '', why });
+  }
+  while (driveJobs.size > 200) driveJobs.delete(driveJobs.keys().next().value);
+  driveChanged();
+  driveRun();
+}
+let driveBusy = false;
+async function driveRun() {
+  if (driveBusy) return;
+  driveBusy = true;
+  try {
+    for (;;) {
+      const job = [...driveJobs.values()].find((j) => j.state === 'queued');
+      if (!job) break;
+      job.state = 'sending';
+      driveChanged();
+      try {
+        await driveUpload(job);
+        job.state = 'done';
+        log('Google Drive', 'upload', `a reçu ${job.rel} (${fmtSize(job.size)})${job.why ? `, ${job.why}` : ''}`);
+      } catch (e) {
+        job.state = 'error';
+        job.error = e.message;
+      }
+      driveChanged();
+    }
+    refreshDriveInfo().then(driveChanged, () => {});
+  } finally { driveBusy = false; }
+}
+async function driveUpload(job, again = true) {
+  const f = abs(job.rel);
+  const st = await fsp.stat(f).catch(() => null);
+  if (!st || !st.isFile()) throw new Error('Fichier introuvable sur le serveur');
+  job.size = st.size;
+  const dir = dirOf(job.rel);
+  const parent = await driveFolderFor(dir);
+  const init = await gfetch(`${DRIVE_API}/upload/drive/v3/files?uploadType=resumable&fields=id`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(st.size) },
+    body: JSON.stringify({ name: job.name, parents: [parent] }),
+  });
+  if (init.status === 404 && again) { // dossier supprimé sur le Drive : on le recrée
+    drive.data.folders = {};
+    drive.save();
+    return driveUpload(job, false);
+  }
+  const loc = init.headers.get('location');
+  if (!init.ok || !loc) { const j = await init.json().catch(() => ({})); throw new Error(`Google Drive : ${j.error?.message || init.status}`); }
+  const fh = await fsp.open(f, 'r');
+  try {
+    if (st.size === 0) {
+      const r = await gfetch(loc, { method: 'PUT', headers: { 'content-length': '0' }, body: Buffer.alloc(0) });
+      if (!r.ok) throw new Error(`Google Drive : envoi refusé (${r.status})`);
+      return;
+    }
+    let off = 0;
+    let last = 0;
+    while (off < st.size) {
+      const len = Math.min(DRIVE_CHUNK, st.size - off);
+      const buf = Buffer.alloc(len);
+      await fh.read(buf, 0, len, off);
+      let r;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          r = await gfetch(loc, { method: 'PUT', headers: { 'content-length': String(len), 'content-range': `bytes ${off}-${off + len - 1}/${st.size}` }, body: buf });
+          if (r.status < 500) break;
+        } catch (e) { if (attempt >= 4) throw e; }
+        if (attempt >= 4) break;
+        await new Promise((res) => setTimeout(res, 2000 * 2 ** attempt));
+      }
+      if (r.status !== 308 && !r.ok) throw new Error(`Google Drive : envoi refusé (${r.status})`);
+      off += len;
+      job.sent = off;
+      if (Date.now() - last > 1000) { last = Date.now(); driveChanged(); }
+    }
+  } finally { await fh.close(); }
+}
+async function driveConnect() {
+  const d = drive.data;
+  if (!d.clientId || !d.clientSecret) throw new HttpError(409, 'Enregistrez d\'abord l\'ID client et le secret Google');
+  const r = await gpost(`${GOOGLE_OAUTH}/device/code`, { client_id: d.clientId, scope: DRIVE_SCOPE });
+  if (!r.ok) {
+    const why = { invalid_client: 'cet ID client n\'existe pas chez Google', unauthorized_client: 'cet ID client n\'est pas du type « TV et appareils à entrée limitée »', invalid_scope: 'l\'API Google Drive n\'est pas autorisée pour ce projet' }[r.j.error];
+    throw new HttpError(502, `Google refuse la connexion : ${why || r.j.error_description || r.j.error || r.status}. Vérifiez les identifiants dans la Google Cloud Console.`);
+  }
+  drivePending = {
+    deviceCode: r.j.device_code, userCode: r.j.user_code, url: r.j.verification_url || r.j.verification_uri || 'https://www.google.com/device',
+    interval: Math.max(2, r.j.interval || 5), exp: Date.now() + (r.j.expires_in || 1800) * 1000,
+  };
+  const p = drivePending;
+  const poll = async () => {
+    if (drivePending !== p || p.exp < Date.now()) { if (drivePending === p) { drivePending = null; driveChanged(); } return; }
+    const t2 = await gpost(`${GOOGLE_OAUTH}/token`, { client_id: d.clientId, client_secret: d.clientSecret, device_code: p.deviceCode, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }).catch(() => ({ ok: false, j: { error: 'network' } }));
+    if (t2.ok && t2.j.refresh_token) {
+      d.refreshToken = t2.j.refresh_token;
+      drive.save();
+      driveTok = { token: t2.j.access_token, exp: Date.now() + (t2.j.expires_in || 3600) * 1000 };
+      drivePending = null;
+      await refreshDriveInfo().catch(() => {});
+      log(d.email || 'Google Drive', 'login', `a connecté Google Drive${d.email ? ` (${d.email})` : ''}`);
+      driveChanged();
+      return;
+    }
+    const e = t2.j.error;
+    if (e === 'authorization_pending' || e === 'network') return setTimeout(poll, p.interval * 1000).unref();
+    if (e === 'slow_down') { p.interval += 5; return setTimeout(poll, p.interval * 1000).unref(); }
+    drivePending = null; // access_denied, expired_token…
+    driveChanged();
+  };
+  setTimeout(poll, p.interval * 1000).unref();
+  driveChanged();
+  return pubDrive();
+}
+async function handleDrive(req, res, url, sub) {
+  const m = req.method;
+  if (m === 'GET' && !sub) {
+    if (drive.data.refreshToken && !driveQuota) await refreshDriveInfo().catch(() => {});
+    return sendJson(res, 200, pubDrive());
+  }
+  if (m === 'PUT' && sub === 'config') {
+    const b = await readJson(req, 8192);
+    const clientId = String(b.clientId || '').trim();
+    const clientSecret = String(b.clientSecret || '').trim();
+    if (!/^[\w.-]{10,200}\.apps\.googleusercontent\.com$/.test(clientId)) throw new HttpError(400, 'ID client invalide : il finit par .apps.googleusercontent.com');
+    if (!/^[\w-]{10,200}$/.test(clientSecret)) throw new HttpError(400, 'Secret client invalide');
+    Object.assign(drive.data, { clientId, clientSecret });
+    delete drive.data.refreshToken;
+    driveTok = null;
+    drive.save();
+    log(userOf(req, url), 'login', 'a enregistré les identifiants Google Drive');
+    driveChanged();
+    return sendJson(res, 200, pubDrive());
+  }
+  if (m === 'POST' && sub === 'connect') return sendJson(res, 200, await driveConnect());
+  if (m === 'PUT' && sub === 'settings') {
+    const b = await readJson(req, 4096);
+    if (b.auto !== undefined) drive.data.auto = !!b.auto;
+    drive.save();
+    driveChanged();
+    return sendJson(res, 200, pubDrive());
+  }
+  if (m === 'POST' && sub === 'send') {
+    if (!drive.data.refreshToken) throw new HttpError(409, 'Google Drive n\'est pas connecté : Réglages, Stockage');
+    const b = await readJson(req, 1 << 20);
+    const rels = [...new Set((Array.isArray(b.paths) ? b.paths : []).map((x) => cleanRel(x)).filter(Boolean))];
+    const files = [];
+    const walk = async (rel, depth) => {
+      const st = await fsp.stat(abs(rel)).catch(() => null);
+      if (!st || files.length >= 2000) return;
+      if (st.isFile()) { files.push(rel); return; }
+      if (!st.isDirectory() || depth > 20) return;
+      for (const e of await fsp.readdir(abs(rel))) await walk(`${rel}/${e}`, depth + 1);
+    };
+    for (const r of rels) await walk(r, 0);
+    if (!files.length) throw new HttpError(400, 'Aucun fichier à envoyer');
+    driveQueue(files, `envoyé par ${userOf(req, url)}`);
+    return sendJson(res, 200, { ok: true, count: files.length });
+  }
+  if (m === 'DELETE' && sub === 'jobs') {
+    for (const [id, j] of driveJobs) if (j.state === 'done' || j.state === 'error') driveJobs.delete(id);
+    driveChanged();
+    return sendJson(res, 200, pubDrive());
+  }
+  if (m === 'DELETE' && !sub) {
+    const tok = drive.data.refreshToken;
+    if (tok) fetch(`${GOOGLE_OAUTH}/revoke`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: tok }) }).catch(() => {});
+    const forget = url.searchParams.get('forget') === '1';
+    for (const k of ['refreshToken', 'email', 'name', 'folders', 'auto', ...(forget ? ['clientId', 'clientSecret'] : [])]) delete drive.data[k];
+    driveTok = null;
+    driveQuota = null;
+    drivePending = null;
+    drive.save();
+    log(userOf(req, url), 'login', 'a déconnecté Google Drive');
+    driveChanged();
+    return sendJson(res, 200, pubDrive());
+  }
+  throw new HttpError(404, 'Introuvable');
+}
+
 // ---------- appareils connectés ----------
 function shortUa(ua) {
   const os = /iPhone|iPad/.test(ua) ? (/iPad/.test(ua) ? 'iPad' : 'iPhone') : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
@@ -1582,7 +1848,7 @@ const READ_ROUTE = (m, p) => ((m === 'GET' || m === 'HEAD') && (p === '/api/list
   || p === '/api/storage' || p === '/api/tags' || p === '/api/clips')) || (m === 'POST' && p === '/zip');
 const SEND_ROUTE = (m, p) => (m === 'POST' && (p === '/api/clips' || p === '/api/upload/init' || p === '/api/mkdir' || p === '/api/notes'
   || /^\/api\/upload\/[a-f0-9]{32}\/complete$/.test(p))) || (m === 'PUT' && /^\/api\/upload\/[a-f0-9]{32}\/\d+$/.test(p));
-const ADMIN_ROUTE = (p) => p === '/api/password' || p.startsWith('/api/keys') || p.startsWith('/api/devices') || p === '/api/logout';
+const ADMIN_ROUTE = (p) => p === '/api/password' || p.startsWith('/api/keys') || p.startsWith('/api/devices') || p.startsWith('/api/drive') || p === '/api/logout';
 function keyAllows(k, m, p) {
   if (ADMIN_ROUTE(p)) return false; // gestion des accès : jamais avec une clé
   if (k.scope === 'full') return true;
@@ -1783,6 +2049,8 @@ async function route(req, res) {
     return sendJson(res, 200, { ok: true });
   }
   if (m === 'GET' && p === '/api/devices') return sendJson(res, 200, { devices: devicesList(req) });
+  const drm = /^\/api\/drive(?:\/(config|connect|settings|send|jobs))?$/.exec(p);
+  if (drm) return handleDrive(req, res, url, drm[1] || null);
   if (m === 'DELETE' && p === '/api/devices') return handleDevicesDelete(req, res, url, null);
   const dvm = /^\/api\/devices\/([A-Za-z0-9_-]{12,24})$/.exec(p);
   if (m === 'DELETE' && dvm) return handleDevicesDelete(req, res, url, dvm[1]);
@@ -1959,6 +2227,7 @@ async function shutdown() {
   await tags.flush().catch(() => {});
   await sessions.flush().catch(() => {});
   await apiKeys.flush().catch(() => {});
+  await drive.flush().catch(() => {});
   await Promise.all([...uploads.values()].map((u) => { clearTimeout(u.saveTimer); return saveMeta(u).catch(() => {}); }));
   process.exit(0);
 }
@@ -1991,6 +2260,7 @@ if (WIN) process.on('SIGBREAK', shutdown);
   await tags.load();
   await sessions.load();
   await apiKeys.load();
+  await drive.load();
   for (const [i, s] of Object.entries(sessions.data)) if (s.created + SESSION_DAYS * 864e5 < Date.now()) delete sessions.data[i];
   clips.data = clips.data.filter((c) => !c.until || c.until > Date.now());
   for (const x of [...shares.data, ...notes.data]) if (x.code && !usedCodes.data.includes(x.code)) usedCodes.data.push(x.code);

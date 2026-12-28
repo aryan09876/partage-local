@@ -38,7 +38,7 @@ before(async () => {
   const env = {
     ...process.env, PORT: String(port), HOST: '127.0.0.1', HTTPS: 'off', TAILSCALE_FUNNEL: 'off',
     SHARE_DIR: path.join(dir, 'storage'), DATA_DIR: path.join(dir, 'data'), AUTH_FILE: path.join(dir, 'auth.json'),
-    CERT_DIR: path.join(dir, 'certs'), CHUNK_MB: '1',
+    CERT_DIR: path.join(dir, 'certs'), CHUNK_MB: '1', PARTAGE_CONFIG: path.join(dir, 'aucun.env'), PUBLIC_URL: '',
   };
   execFileSync(process.execPath, [path.join(ROOT, 'server.js'), '--set-password', PW], { env });
   child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });

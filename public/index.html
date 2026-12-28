@@ -242,8 +242,35 @@
             <div class="card-h"><h2>Nettoyage automatique</h2><p>Pour que les secrets ne traînent pas.</p></div>
             <div class="sel-row"><span class="rs-t"><strong>Secrets</strong><span class="muted-txt">Effacés partout après</span></span><select class="select" id="defTtl"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="60">1 heure</option></select></div>
           </div>
-          <div class="card soon">
-            <div class="card-h"><h2>Google Drive</h2><p>Prévu à l'étape 3 : ajouter les 15 Go de votre compte Google à l'espace du serveur.</p></div>
+          <div class="card" id="driveCard">
+            <div class="card-h split"><span><h2>Google Drive</h2><p id="drvSub">Copiez des fichiers du serveur sur votre Drive (15 Go offerts par Google).</p></span><span class="tagb" id="drvBadge" hidden></span></div>
+            <form class="drv-step" id="drvConfig" hidden>
+              <ol class="drv-how">
+                <li>Dans la <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a>, créez un projet et activez <b>Google Drive API</b>.</li>
+                <li>Écran de consentement OAuth : type <b>Externe</b>, ajoutez votre adresse Gmail comme utilisateur test.</li>
+                <li>Identifiants : créez un <b>ID client OAuth</b> de type <b>TV et appareils à entrée limitée</b>, puis collez-le ici.</li>
+              </ol>
+              <label class="field"><span class="label">ID client</span><input class="input mono" id="drvId" placeholder="…apps.googleusercontent.com" autocomplete="off" spellcheck="false" required></label>
+              <label class="field"><span class="label">Code secret du client</span><input class="input mono" type="password" id="drvSecret" placeholder="GOCSPX-…" autocomplete="off" required></label>
+              <p class="muted-txt">Ils restent sur le serveur (data/drive.json) et ne sont jamais renvoyés aux navigateurs.</p>
+              <div class="row-split"><span></span><button class="btn primary" type="submit">Enregistrer</button></div>
+            </form>
+            <div class="drv-step" id="drvConnect" hidden>
+              <div class="row-split"><span class="muted-txt">Identifiants enregistrés (<span id="drvIdShort"></span>). Il reste à autoriser votre compte Google.</span><button class="btn primary" id="drvGo">Connecter mon compte Google</button></div>
+              <div class="drv-code" id="drvCode" hidden>
+                <span>Sur n'importe quel appareil, ouvrez <a id="drvUrl" target="_blank" rel="noopener">google.com/device</a> et saisissez :</span>
+                <strong class="drv-user-code" id="drvUserCode"></strong>
+                <span class="muted-txt" id="drvWait">En attente de votre accord…</span>
+              </div>
+              <button class="link" id="drvEdit" type="button">Changer les identifiants</button>
+            </div>
+            <div class="drv-step" id="drvOn" hidden>
+              <div class="sel-row"><span class="rs-t"><strong id="drvWho"></strong><span class="muted-txt" id="drvQuota"></span></span><button class="btn outline" id="drvOff">Déconnecter</button></div>
+              <span class="meter wide"><i id="drvFill"></i></span>
+              <div class="sw-row"><span class="rs-t"><strong>Copier automatiquement les nouveaux fichiers</strong><span class="muted-txt">Chaque fichier reçu sur le serveur est aussi envoyé dans le dossier « Partage » du Drive.</span></span><button type="button" class="switch" id="drvAuto" role="switch" aria-checked="false" aria-label="Copie automatique vers Google Drive"><i></i></button></div>
+              <p class="muted-txt">Pour envoyer un fichier ou un dossier existant : menu ⋯ du fichier, « Envoyer sur Google Drive ». Partage ne voit sur le Drive que les fichiers qu'il y a envoyés.</p>
+              <div class="drv-jobs" id="drvJobs" hidden><div class="pop-head"><strong>Envois vers Drive</strong><button class="link" id="drvClear" type="button">Effacer les terminés</button></div><ul class="dev-list" id="drvJobList"></ul></div>
+            </div>
           </div>
         </div>
       </section>
@@ -256,6 +283,7 @@
   <span class="sel-txt" id="selTxt"></span>
   <button class="btn ghost sm" id="selDl"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg><span>Télécharger</span></button>
   <button class="btn ghost sm" id="selShare"><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0-4 4m4-4 4 4M6 12v6a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-6"/></svg><span>Partager</span></button>
+  <button class="btn ghost sm" id="selDrive" hidden><svg viewBox="0 0 24 24"><path d="M8 4h8l5 9-4 7H7l-4-7z"/><path d="M8 4l5 9M3 13h10M16 4l-9 16"/></svg><span>Drive</span></button>
   <button class="btn ghost sm danger-txt" id="selDel"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span>Supprimer</span></button>
   <button class="ib sel-x" id="selClear" title="Tout désélectionner" aria-label="Tout désélectionner"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 </div>
