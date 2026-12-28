@@ -84,7 +84,19 @@ if (root) {
 
   const safeName = () => (note.title || 'note').replace(/[/\\:*?"<>|]/g, '_').slice(0, 100);
   // texte affiché : liens cliquables, images à leur place
-  const renderBody = (text) => linkify(escH(text)).replace(new RegExp(`${IMG_TOKEN.source}\\n?`, 'g'), (_, alt, file) => `<img class="n-img" src="${base}/img/${file}" alt="${alt}" loading="lazy">`);
+  // le texte est découpé d'abord : chaque morceau est échappé puis rendu cliquable séparément,
+  // si bien qu'aucun lien généré ne peut se retrouver dans un attribut d'image
+  function renderBody(text) {
+    const s = String(text ?? '');
+    let out = '';
+    let last = 0;
+    for (const m of s.matchAll(new RegExp(`${IMG_TOKEN.source}\\n?`, 'g'))) {
+      out += linkify(escH(s.slice(last, m.index)));
+      out += `<img class="n-img" src="${base}/img/${m[2]}" alt="${escH(m[1])}" loading="lazy">`;
+      last = m.index + m[0].length;
+    }
+    return out + linkify(escH(s.slice(last)));
+  }
 
   // PDF : mise en page d'impression (titre, texte, images), puis « Enregistrer en PDF » dans la fenêtre du système
   async function printNote() {
