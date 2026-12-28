@@ -1677,16 +1677,17 @@ function openQr() {
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
   if (!local && !list.some((a) => a.url === here)) list.unshift({ label: 'Cette adresse', url: here });
   if (!list.length) list.push({ label: 'Cette adresse', url: here });
-  const seg = $('#qrAddrs');
-  seg.innerHTML = list.map((a, i) => `<button type="button" data-i="${i}" title="${esc(a.url)}">${esc(a.label)}</button>`).join('');
-  seg.hidden = list.length < 2;
+  // un seul menu déroulant pour toutes les adresses (internet, Tailscale, réseau local…)
+  const sel = $('#qrAddrs');
+  sel.innerHTML = list.map((a, i) => `<option value="${i}">${esc(a.label)} — ${esc(a.url.replace(/^https?:\/\//, ''))}</option>`).join('');
+  sel.closest('label').hidden = list.length < 2;
   const pick = (i) => {
     const url = list[i].url + (location.hash || '');
     $('#qrBox').innerHTML = qrSvg(url);
     $('#qrUrl').value = url;
-    for (const b of seg.children) b.classList.toggle('on', Number(b.dataset.i) === i);
+    sel.value = String(i);
   };
-  seg.onclick = (e) => { const b = e.target.closest('button'); if (b) pick(Number(b.dataset.i)); };
+  sel.onchange = () => pick(Number(sel.value));
   pick(Math.max(0, list.findIndex((a) => a.url === here)));
   $('#qrDlg').showModal();
 }

@@ -225,6 +225,15 @@ test('notes : image collée, servie avec la note, refusée sans la clé ou si ce
 });
 
 
+test('pages : fichiers appelés avec une empreinte de version (contre le cache de Cloudflare)', async () => {
+  const login = await req('/login', { auth: false });
+  assert.match(login.text, /href="\/style\.css\?v=[a-f0-9]{10}"/);
+  const app = await req('/');
+  assert.match(app.text, /src="\/app\.js\?v=[a-f0-9]{10}"/);
+  assert.match(app.text, /href="\/app\.css\?v=[a-f0-9]{10}"/);
+  assert.equal((await req(app.text.match(/\/app\.css\?v=[a-f0-9]{10}/)[0])).status, 200);
+});
+
 test('anti-énumération : trop de codes inexistants → blocage temporaire', async () => {
   let last = 0;
   const A = 'ABCDEFGHJKMNPQRSTUVWXYZ';

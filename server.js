@@ -772,11 +772,12 @@ async function sharePage(res, code, { title, body, cls = '' }) {
 <title>${esc(title)}</title><link rel="stylesheet" href="/style.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7.5' fill='%23007aff'/%3E%3Cpath d='M11 22V10m0 0-4 4m4-4 4 4M21 10v12m0 0-4-4m4 4 4-4' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 </head><body class="share-page ${cls}"><main class="sp">${body}</main></body></html>`;
+  const page = withVersions(html);
   res.writeHead(code, {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex',
     'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
   });
-  res.end(html);
+  res.end(page);
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LOGO = '<span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M11 22V10m0 0-4 4m4-4 4 4M21 10v12m0 0-4-4m4 4 4-4"/></svg></span>';
@@ -1507,8 +1508,19 @@ setInterval(() => {
   for (const [ip, a] of attempts) if (a.until < now - 3600e3) attempts.delete(ip);
 }, 600e3).unref();
 
+// Cloudflare garde les .css et .js en cache plusieurs heures quoi que dise le serveur :
+// chaque page appelle donc ses fichiers avec une empreinte de leur contenu (?v=…), qui change à chaque version.
+const ASSETS = ['style.css', 'app.css', 'app.js', 'pub.js', 'vendor/qrcode.js'];
+const assetV = {};
+function computeAssetVersions() {
+  for (const f of ASSETS) {
+    try { assetV[f] = crypto.createHash('sha256').update(fs.readFileSync(path.join(PUBLIC, f))).digest('hex').slice(0, 10); } catch { /* fichier absent */ }
+  }
+}
+const withVersions = (html) => html.replace(/(href|src)="\/(style\.css|app\.css|app\.js|pub\.js|vendor\/qrcode\.js)"/g, (all, attr, f) => (assetV[f] ? `${attr}="/${f}?v=${assetV[f]}"` : all));
+
 async function sendPage(res, file) {
-  const body = await fsp.readFile(path.join(PUBLIC, file));
+  const body = Buffer.from(withVersions(await fsp.readFile(path.join(PUBLIC, file), 'utf8')));
   res.writeHead(200, {
     'content-type': 'text/html; charset=utf-8', 'content-length': body.length, 'cache-control': 'no-store',
     'x-frame-options': 'DENY', 'referrer-policy': 'same-origin',
@@ -1526,7 +1538,8 @@ const STATIC = {
 
 async function handleStatic(res, pathname) {
   const [file, type] = STATIC[pathname];
-  const body = await fsp.readFile(path.join(PUBLIC, file));
+  let body = await fsp.readFile(path.join(PUBLIC, file));
+  if (type.startsWith('text/html')) body = Buffer.from(withVersions(body.toString('utf8')));
   res.writeHead(200, { 'content-type': type, 'content-length': body.length, 'cache-control': 'no-cache' });
   res.end(body);
 }
@@ -1783,6 +1796,7 @@ if (WIN) process.on('SIGBREAK', shutdown);
     console.log(`Mot de passe enregistré dans ${AUTH_FILE} (empreinte scrypt). Les sessions existantes sont déconnectées.`);
     process.exit(0);
   }
+  computeAssetVersions();
   await loadAuth();
   await loadCerts();
   await loadActivity();

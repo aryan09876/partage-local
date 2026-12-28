@@ -254,7 +254,6 @@ dialog { border-radius: calc(var(--r) * 1.4); }
 /* ---------- ouvrir sur un autre appareil : largeur fixe, adresses sur plusieurs lignes ---------- */
 #qrDlg { width: min(440px, calc(100vw - 24px)); overflow-x: hidden; }
 #qrDlg form, dialog form { min-width: 0; }
-#qrDlg .seg.addr-seg { flex-wrap: wrap; height: auto; border-radius: var(--r); padding: 3px; }
-#qrDlg .seg.addr-seg button { flex: 1 1 auto; min-width: max-content; height: 30px; padding: 0 12px; border-radius: var(--r-sm); white-space: nowrap; }
+#qrDlg .qr-addr .select { width: 100%; height: 38px; }
 .copyline .input { min-width: 0; }
 .copyline .btn { flex: none; }
