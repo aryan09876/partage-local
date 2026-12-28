@@ -214,3 +214,67 @@ test('anti-énumération : trop de codes inexistants → blocage temporaire', as
   for (let i = 0; i < 25; i++) last = (await req(`/ZZ${A[i % A.length]}${(i % 8) + 2}`, { auth: false })).status;
   assert.equal(last, 429);
 });
+
+test('presse-papiers : destinataire, secret protégé par mot de passe, expiration', async () => {
+  const pour = await req('/api/clips', { method: 'POST', body: { text: 'pour le téléphone', to: 'Téléphone' } });
+  assert.equal(pour.json.clip.to, 'Téléphone');
+  const s = await req('/api/clips', { method: 'POST', body: { text: 'Wi-Fi : secret123', secret: true, ttlMin: 2, password: 'labo' } });
+  assert.equal(s.status, 200);
+  assert.equal(s.json.clip.text, '', 'le texte protégé ne doit pas être renvoyé');
+  assert.equal(s.json.clip.locked, true);
+  assert.ok(s.json.clip.until > Date.now() + 60e3 && s.json.clip.until <= Date.now() + 121e3);
+  const id = s.json.clip.id;
+  assert.equal((await req(`/api/clips/${id}/reveal`, { method: 'POST', body: { password: 'faux' } })).status, 403);
+  const ok = await req(`/api/clips/${id}/reveal`, { method: 'POST', body: { password: 'labo' } });
+  assert.equal(ok.json.text, 'Wi-Fi : secret123');
+  const libre = await req('/api/clips', { method: 'POST', body: { text: 'secret sans mot de passe', secret: true } });
+  assert.equal(libre.json.clip.text, 'secret sans mot de passe');
+  assert.equal(libre.json.clip.secret, true);
+  for (const c of [pour, s, libre]) await req(`/api/clips/${c.json.clip.id}`, { method: 'DELETE' });
+});
+
+test('étiquettes : enregistrement, suivi au renommage, suppression avec le fichier', async () => {
+  await upload('etiq.txt', Buffer.from('x'));
+  const set = await req('/api/tags', { method: 'PUT', body: { key: 'f:etiq.txt', tags: ['Réseau', 'Réseau', ' NetBox '] } });
+  assert.deepEqual(set.json.tags, ['Réseau', 'NetBox']);
+  assert.equal((await req('/api/tags', { method: 'PUT', body: { key: 'f:../x', tags: ['a'] } })).status, 400);
+  await req('/api/rename', { method: 'POST', body: { from: 'etiq.txt', to: 'etiq2.txt' } });
+  let all = (await req('/api/tags')).json.tags;
+  assert.deepEqual(all['f:etiq2.txt'], ['Réseau', 'NetBox']);
+  assert.equal(all['f:etiq.txt'], undefined);
+  await req('/api/delete', { method: 'POST', body: { paths: ['etiq2.txt'] } });
+  all = (await req('/api/tags')).json.tags;
+  assert.equal(all['f:etiq2.txt'], undefined);
+});
+
+test('stockage : liste des plus gros fichiers et répartition', async () => {
+  await upload('gros.mp4', Buffer.alloc(300000, 1));
+  const r = await req('/api/storage');
+  assert.equal(r.status, 200);
+  assert.ok(r.json.top.some((f) => f.path === 'gros.mp4' && f.size === 300000));
+  assert.ok(r.json.kinds.video >= 300000);
+  assert.ok(!r.json.top.some((f) => f.path.startsWith('.partial')));
+});
+
+test('changement du mot de passe : ancien refusé, nouveau accepté, session gardée', async () => {
+  assert.equal((await req('/api/password', { method: 'POST', body: { current: 'faux', next: 'nouveau-mdp-123' } })).status, 403);
+  assert.equal((await req('/api/password', { method: 'POST', body: { current: PW, next: 'court' } })).status, 400);
+  const ok = await req('/api/password', { method: 'POST', body: { current: PW, next: 'nouveau-mdp-123' } });
+  assert.equal(ok.status, 200);
+  const old = cookie;
+  cookie = ok.headers.get('set-cookie').split(';')[0];
+  assert.equal((await req('/api/stats')).status, 200, 'la session courante reste ouverte');
+  assert.equal((await req('/api/stats', { headers: { cookie: old }, auth: false })).status, 401, 'les autres sessions sont fermées');
+  assert.equal((await req('/login', { method: 'POST', body: { password: PW }, auth: false })).status, 401);
+  assert.equal((await req('/login', { method: 'POST', body: { password: 'nouveau-mdp-123' }, auth: false })).status, 200);
+});
+
+test('presse-papiers : un texte adressé n\'est montré qu\'au destinataire et ne passe pas dans l\'activité', async () => {
+  const r = await req('/api/clips', { method: 'POST', body: { text: 'jeton-pour-bob', to: 'Bob' }, headers: { 'x-user': 'Alice' } });
+  const id = r.json.clip.id;
+  assert.equal((await req(`/api/clips/${id}/reveal`, { method: 'POST', body: {}, headers: { 'x-user': 'Eve' } })).status, 404);
+  assert.equal((await req(`/api/clips/${id}/reveal`, { method: 'POST', body: {}, headers: { 'x-user': 'Bob' } })).json.text, 'jeton-pour-bob');
+  const act = await req('/api/activity');
+  if (act.status === 200) assert.ok(!JSON.stringify(act.json).includes('jeton-pour-bob'));
+  await req(`/api/clips/${id}`, { method: 'DELETE' });
+});

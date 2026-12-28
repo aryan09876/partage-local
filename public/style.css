@@ -1,48 +1,53 @@
 /* Partage — couleurs système Apple, composants façon shadcn/ui */
 :root {
-  --bg: #f2f2f7;
-  --bg-blur: rgb(242 242 247 / .78);
+  --bg: oklch(.988 .003 106.5);
+  --bg-blur: oklch(.988 .003 106.5 / .8);
   --surface: #ffffff;
-  --fill: rgb(118 118 128 / .12);
-  --fill-2: rgb(118 118 128 / .08);
-  --hover: rgb(0 0 0 / .04);
-  --press: rgb(0 0 0 / .07);
-  --label: #000000;
-  --label-2: rgb(60 60 67 / .6);
-  --label-3: rgb(60 60 67 / .3);
-  --sep: rgb(60 60 67 / .18);
-  --blue: #007aff;
-  --green: #34c759;
-  --orange: #ff9500;
-  --red: #ff3b30;
-  --purple: #af52de;
-  --ring: rgb(0 122 255 / .35);
-  --shadow: 0 0 0 .5px rgb(0 0 0 / .06), 0 1px 2px rgb(0 0 0 / .04), 0 4px 16px rgb(0 0 0 / .04);
-  --shadow-lg: 0 0 0 .5px rgb(0 0 0 / .08), 0 12px 40px rgb(0 0 0 / .18);
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Inter", "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI Variable Display", "Segoe UI", Roboto, sans-serif;
-  --r-sm: 8px;
-  --r: 10px;
-  --r-lg: 14px;
+  --fill: oklch(.966 .005 106.5);
+  --fill-2: oklch(.966 .005 106.5 / .7);
+  --hover: oklch(.153 .006 107.1 / .04);
+  --press: oklch(.153 .006 107.1 / .07);
+  --label: oklch(.153 .006 107.1);
+  --label-2: oklch(.5 .028 107.3);
+  --label-3: oklch(.58 .031 107.3 / .5);
+  --sep: oklch(.93 .007 106.5);
+  --blue: oklch(.228 .013 107.4);
+  --on-blue: oklch(.988 .003 106.5);
+  --green: oklch(.56 .13 150);
+  --orange: oklch(.68 .16 65);
+  --red: oklch(.577 .245 27.325);
+  --purple: oklch(.55 .18 300);
+  --ring: oklch(.737 .021 106.9 / .55);
+  --shadow: 0 0 0 1px oklch(.153 .006 107.1 / .1);
+  --shadow-lg: 0 0 0 1px oklch(.153 .006 107.1 / .1), 0 2px 6px rgb(0 0 0 / .05), 0 16px 40px -10px rgb(0 0 0 / .2);
+  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Display", "Segoe UI", Roboto, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --r-sm: 10px;
+  --r: 14px;
+  --r-lg: 18px;
   --ease: cubic-bezier(.25, .1, .25, 1);
+  color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #000000; --bg-blur: rgb(22 22 24 / .72); --surface: #1c1c1e; --fill: rgb(118 118 128 / .24);
-    --fill-2: rgb(118 118 128 / .16); --hover: rgb(255 255 255 / .05); --press: rgb(255 255 255 / .09);
-    --label: #ffffff; --label-2: rgb(235 235 245 / .6); --label-3: rgb(235 235 245 / .3);
-    --sep: rgb(84 84 88 / .55);
-    --blue: #0a84ff; --green: #30d158; --orange: #ff9f0a; --red: #ff453a; --purple: #bf5af2; --ring: rgb(10 132 255 / .45);
-    --shadow: 0 0 0 .5px rgb(255 255 255 / .06); --shadow-lg: 0 0 0 .5px rgb(255 255 255 / .1), 0 16px 48px rgb(0 0 0 / .6);
+    --bg: oklch(.153 .006 107.1); --bg-blur: oklch(.153 .006 107.1 / .8); --surface: oklch(.228 .013 107.4); --fill: oklch(.286 .016 107.4);
+    --fill-2: oklch(.286 .016 107.4 / .7); --hover: rgb(255 255 255 / .05); --press: rgb(255 255 255 / .09);
+    --label: oklch(.988 .003 106.5); --label-2: oklch(.737 .021 106.9); --label-3: oklch(.737 .021 106.9 / .5);
+    --sep: oklch(1 0 0 / 10%);
+    --blue: oklch(.93 .007 106.5); --on-blue: oklch(.228 .013 107.4); --green: oklch(.72 .15 150); --orange: oklch(.78 .15 70); --red: oklch(.704 .191 22.216); --purple: oklch(.72 .15 300); --ring: oklch(.58 .031 107.3 / .55);
+    --shadow: 0 0 0 1px oklch(1 0 0 / .1); --shadow-lg: 0 0 0 1px oklch(1 0 0 / .12), 0 16px 48px rgb(0 0 0 / .55);
+    color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #000000; --bg-blur: rgb(22 22 24 / .72); --surface: #1c1c1e; --fill: rgb(118 118 128 / .24);
-  --fill-2: rgb(118 118 128 / .16); --hover: rgb(255 255 255 / .05); --press: rgb(255 255 255 / .09);
-  --label: #ffffff; --label-2: rgb(235 235 245 / .6); --label-3: rgb(235 235 245 / .3);
-  --sep: rgb(84 84 88 / .55);
-  --blue: #0a84ff; --green: #30d158; --orange: #ff9f0a; --red: #ff453a; --purple: #bf5af2; --ring: rgb(10 132 255 / .45);
-  --shadow: 0 0 0 .5px rgb(255 255 255 / .06); --shadow-lg: 0 0 0 .5px rgb(255 255 255 / .1), 0 16px 48px rgb(0 0 0 / .6);
+  --bg: oklch(.153 .006 107.1); --bg-blur: oklch(.153 .006 107.1 / .8); --surface: oklch(.228 .013 107.4); --fill: oklch(.286 .016 107.4);
+    --fill-2: oklch(.286 .016 107.4 / .7); --hover: rgb(255 255 255 / .05); --press: rgb(255 255 255 / .09);
+    --label: oklch(.988 .003 106.5); --label-2: oklch(.737 .021 106.9); --label-3: oklch(.737 .021 106.9 / .5);
+    --sep: oklch(1 0 0 / 10%);
+    --blue: oklch(.93 .007 106.5); --on-blue: oklch(.228 .013 107.4); --green: oklch(.72 .15 150); --orange: oklch(.78 .15 70); --red: oklch(.704 .191 22.216); --purple: oklch(.72 .15 300); --ring: oklch(.58 .031 107.3 / .55);
+    --shadow: 0 0 0 1px oklch(1 0 0 / .1); --shadow-lg: 0 0 0 1px oklch(1 0 0 / .12), 0 16px 48px rgb(0 0 0 / .55);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -70,10 +75,10 @@ svg { flex: none; }
 }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .logo {
-  width: 32px; height: 32px; border-radius: 7.5px; display: grid; place-items: center; flex: none;
-  background: linear-gradient(180deg, #40a0ff, #006be6); box-shadow: inset 0 0 0 .5px rgb(0 0 0 / .12), 0 1px 2px rgb(0 80 200 / .25);
+  width: 32px; height: 32px; border-radius: var(--r-sm); display: grid; place-items: center; flex: none;
+  background: var(--blue);
 }
-.logo svg { width: 20px; height: 20px; stroke: #fff; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.logo svg { width: 20px; height: 20px; stroke: var(--on-blue); stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .brand-txt { display: flex; flex-direction: column; min-width: 0; }
 h1 { font: 600 15px/1.2 var(--font-display); letter-spacing: -.015em; margin: 0; }
 .sub { font-size: 12px; color: var(--label-2); }
@@ -117,18 +122,18 @@ h1 { font: 600 15px/1.2 var(--font-display); letter-spacing: -.015em; margin: 0;
 }
 .btn:active { transform: scale(.97); }
 .btn svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.btn.primary { background: var(--blue); color: #fff; box-shadow: inset 0 .5px 0 rgb(255 255 255 / .2), 0 1px 2px rgb(0 0 0 / .1); }
-.btn.primary:hover { background: color-mix(in srgb, var(--blue) 88%, #000); }
-.btn.outline { background: var(--surface); color: var(--label); box-shadow: var(--shadow); }
-.btn.outline:hover { background: color-mix(in srgb, var(--surface) 94%, var(--label)); }
+.btn.primary { background: var(--blue); color: var(--on-blue); }
+.btn.primary:hover { background: color-mix(in oklch, var(--blue) 82%, transparent); }
+.btn.outline { background: var(--surface); color: var(--label); box-shadow: inset 0 0 0 1px var(--sep); }
+.btn.outline:hover { background: var(--fill); }
 .btn.danger { background: var(--red); color: #fff; }
 .btn.danger:hover { background: color-mix(in srgb, var(--red) 88%, #000); }
 .link { background: none; border: 0; color: var(--blue); cursor: pointer; font-size: 13px; font-weight: 400; padding: 2px 4px; border-radius: 6px; }
 .link:hover { opacity: .75; }
 .input {
-  height: 36px; padding: 0 12px; border-radius: var(--r-sm); border: 0; background: var(--fill); outline: none; min-width: 0; font-size: 15px;
+  height: 36px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--sep); background: var(--surface); outline: none; min-width: 0; font-size: 15px;
 }
-.input:focus { box-shadow: 0 0 0 3px var(--ring); }
+.input:focus { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring); }
 
 .ib {
   width: 30px; height: 30px; border-radius: 50%; border: 0; background: transparent; cursor: pointer; flex: none;
@@ -388,7 +393,7 @@ a.btn { text-decoration: none; }
 .tabs { display: flex; width: 100%; flex: none; }
 .tabs button { flex: 1 1 auto; min-width: 0; padding: 0 8px; }
 .count {
-  min-width: 17px; height: 17px; padding: 0 5px; border-radius: 99px; background: var(--blue); color: #fff;
+  min-width: 17px; height: 17px; padding: 0 5px; border-radius: 99px; background: var(--blue); color: var(--on-blue);
   font-size: 10.5px; font-weight: 700; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums;
 }
 .side .panel { flex: 1 1 auto; max-height: none; min-height: 0; }
@@ -403,9 +408,9 @@ a.btn { text-decoration: none; }
   display: grid; place-items: center; transition: background-color .12s var(--ease), box-shadow .12s var(--ease);
 }
 .ck input:checked + span { background: var(--blue); box-shadow: none; }
-.ck input:checked + span::after { content: ""; width: 9px; height: 5px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.ck input:checked + span::after { content: ""; width: 9px; height: 5px; border: 2px solid var(--on-blue); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
 .ck input:indeterminate + span { background: var(--blue); box-shadow: none; }
-.ck input:indeterminate + span::after { content: ""; width: 9px; height: 2px; background: #fff; border-radius: 2px; }
+.ck input:indeterminate + span::after { content: ""; width: 9px; height: 2px; background: var(--on-blue); border-radius: 2px; }
 .ck input:focus-visible + span { box-shadow: 0 0 0 3px var(--ring); }
 .row .ck { opacity: 0; transition: opacity .12s var(--ease); }
 .row:hover .ck, .selecting .row .ck, .row .ck:has(input:checked) { opacity: 1; }
@@ -469,11 +474,11 @@ a.btn { text-decoration: none; }
   background: none; cursor: pointer; font-size: 13.5px; text-align: left; color: var(--label);
 }
 .menu button svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; color: var(--label-2); }
-.menu button:hover, .menu button:focus-visible { background: var(--blue); color: #fff; box-shadow: none; }
-.menu button:hover svg, .menu button:focus-visible svg { color: #fff; }
+.menu button:hover, .menu button:focus-visible { background: var(--blue); color: var(--on-blue); box-shadow: none; }
+.menu button:hover svg, .menu button:focus-visible svg { color: inherit; }
 .menu button.danger { color: var(--red); }
 .menu button.danger svg { color: var(--red); }
-.menu button.danger:hover, .menu button.danger:focus-visible { background: var(--red); color: #fff; }
+.menu button.danger:hover, .menu button.danger:focus-visible { background: color-mix(in oklch, var(--red) 10%, transparent); color: var(--red); }
 .menu hr { border: 0; height: .5px; background: var(--sep); margin: 4px 8px; }
 
 /* ---------- visionneuse ---------- */

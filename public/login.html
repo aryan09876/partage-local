@@ -6,60 +6,105 @@
 <title>Connexion · Partage</title>
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7.5' fill='%23007aff'/%3E%3Cpath d='M11 22V10m0 0-4 4m4-4 4 4M21 10v12m0 0-4-4m4 4 4-4' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2324251f'/%3E%3Cpath d='M11 22V10m0 0-4 4m4-4 4 4M21 10v12m0 0-4-4m4 4 4-4' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { /* stockage indisponible */ }</script>
 <link rel="stylesheet" href="/style.css">
 <style>
   body { display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; padding: 24px 16px; }
-  .login { width: min(380px, 100%); display: grid; justify-items: center; text-align: center; gap: 0; }
-  .login .logo { width: 72px; height: 72px; border-radius: 16px; margin-bottom: 18px; }
-  .login .logo svg { width: 42px; height: 42px; stroke-width: 2.2; }
-  .login h1 { font: 700 26px/1.2 var(--font-display); letter-spacing: -.025em; margin: 0 0 6px; }
-  .login .lead { color: var(--label-2); font-size: 14px; margin: 0 0 26px; }
-  .login form { width: 100%; display: grid; gap: 12px; }
-  .pw { position: relative; display: flex; align-items: center; background: var(--surface); border-radius: var(--r); box-shadow: var(--shadow); transition: box-shadow .15s var(--ease); }
-  .pw:focus-within { box-shadow: var(--shadow), 0 0 0 3px var(--ring); }
-  .pw input { flex: 1; min-width: 0; height: 48px; border: 0; outline: none; background: none; padding: 0 14px; font-size: 16px; border-radius: var(--r); }
+  .theme { position: fixed; top: 14px; right: 14px; width: 38px; height: 38px; border: 0; border-radius: var(--r-sm); background: none; color: var(--label); cursor: pointer; display: grid; place-items: center; }
+  .theme:hover { background: var(--fill); }
+  .theme svg { width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .login { width: min(400px, 100%); display: grid; justify-items: center; text-align: center; gap: 0; }
+  .card { width: 100%; display: grid; justify-items: center; padding: 32px 28px 26px; border-radius: 24px; background: var(--surface);
+    box-shadow: 0 0 0 1px var(--sep), 0 1px 2px rgb(0 0 0 / .04), 0 12px 32px -8px rgb(0 0 0 / .14); }
+  .login .logo { width: 56px; height: 56px; border-radius: 16px; margin-bottom: 18px; }
+  .login .logo svg { width: 32px; height: 32px; stroke-width: 2.2; }
+  .login h1 { font: 600 22px/1.25 var(--font-display); letter-spacing: -.02em; margin: 0 0 6px; }
+  .login .lead { color: var(--label-2); font-size: 14px; margin: 0 0 22px; }
+  .login form { width: 100%; display: grid; gap: 12px; text-align: left; }
+  .login label { font-size: 13px; font-weight: 500; }
+  .pw { position: relative; display: flex; align-items: center; background: var(--surface); border-radius: var(--r-sm); border: 1px solid var(--sep); transition: box-shadow .15s var(--ease), border-color .15s var(--ease); }
+  .pw:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring); }
+  .pw input { flex: 1; min-width: 0; height: 44px; border: 0; outline: none; background: none; padding: 0 12px; font-size: 16px; color: var(--label); border-radius: var(--r-sm); }
   .pw input:focus-visible { box-shadow: none; }
   .pw input::placeholder { color: var(--label-2); }
-  .eye { width: 44px; height: 44px; margin-right: 2px; border: 0; background: none; border-radius: 50%; color: var(--label-2); cursor: pointer; display: grid; place-items: center; }
-  .eye:hover { color: var(--label); }
+  .eye { width: 40px; height: 40px; margin-right: 2px; border: 0; background: none; border-radius: var(--r-sm); color: var(--label-2); cursor: pointer; display: grid; place-items: center; }
+  .eye:hover { color: var(--label); background: var(--fill); }
   .eye svg { width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-  .login .btn.primary { height: 48px; font-size: 16px; font-weight: 600; border-radius: var(--r); width: 100%; }
+  .login .btn.primary { height: 44px; font-size: 15px; font-weight: 600; border-radius: var(--r-sm); width: 100%; }
   .login .btn.primary[disabled] { opacity: .6; cursor: default; transform: none; }
-  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.2px solid rgb(255 255 255 / .35); border-top-color: #fff; animation: rot .7s linear infinite; }
+  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.2px solid color-mix(in oklch, var(--on-blue) 35%, transparent); border-top-color: var(--on-blue); animation: rot .7s linear infinite; }
   @keyframes rot { to { transform: rotate(360deg); } }
-  .err { min-height: 20px; margin: 2px 0 0; font-size: 13px; color: var(--red); }
+  .err { margin: 0; font-size: 13px; color: var(--red); }
+  .err:empty { display: none; }
   .shake { animation: shake .4s var(--ease); }
   @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
-  .foot { margin-top: 22px; font-size: 12px; color: var(--label-2); display: flex; align-items: center; gap: 6px; }
-  .cert { margin-top: 6px; flex-direction: column; gap: 2px; }
-  .cert a { color: var(--blue); text-decoration: none; font-weight: 500; }
-  .cert a:hover { text-decoration: underline; }
+  .foot { margin: 4px 0 0; font-size: 12.5px; color: var(--label-2); display: flex; align-items: center; justify-content: center; gap: 6px; }
   .foot svg { width: 13px; height: 13px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .below { margin-top: 18px; display: grid; gap: 6px; justify-items: center; font-size: 12.5px; color: var(--label-2); }
+  .below a, .below button { color: var(--label); font: inherit; font-weight: 500; background: none; border: 0; padding: 2px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .forget { display: none; }
+  .forget.on { display: inline; }
+  @media (prefers-reduced-motion: reduce) { .shake, .spin { animation: none; } }
 </style>
 </head>
 <body>
+<button class="theme" type="button" id="theme" aria-label="Passer en mode sombre" title="Clair ou sombre"><svg viewBox="0 0 24 24" id="themeIc"></svg></button>
 <main class="login">
-  <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M11 22V10m0 0-4 4m4-4 4 4M21 10v12m0 0-4-4m4 4 4-4"/></svg></span>
-  <h1>Partage</h1>
-  <p class="lead">Saisissez le mot de passe pour accéder aux fichiers.</p>
-  <form id="f" novalidate>
-    <div class="pw" id="box">
-      <input id="pw" type="password" name="password" placeholder="Mot de passe" autocomplete="current-password" autofocus required aria-label="Mot de passe">
-      <button class="eye" type="button" id="eye" aria-label="Afficher le mot de passe" title="Afficher">
-        <svg viewBox="0 0 24 24" id="eyeIc"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
-      </button>
-    </div>
-    <button class="btn primary" id="go" type="submit">Se connecter</button>
-    <p class="err" id="err" role="alert"></p>
-  </form>
-  <p class="foot"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span id="host"></span> · session gardée 30 jours</p>
-  <p class="foot cert"><a href="/ca.crt" id="caLink">Installer le certificat de sécurité</a><span>pour supprimer l'avertissement du navigateur</span></p>
+  <div class="card">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M11 22V10m0 0-4 4m4-4 4 4M21 10v12m0 0-4-4m4 4 4-4"/></svg></span>
+    <h1>Partage</h1>
+    <p class="lead">Saisissez le mot de passe du serveur pour accéder aux fichiers.</p>
+    <form id="f" novalidate>
+      <label for="pw">Mot de passe</label>
+      <div class="pw" id="box">
+        <input id="pw" type="password" name="password" autocomplete="current-password" autofocus required>
+        <button class="eye" type="button" id="eye" aria-label="Afficher le mot de passe" title="Afficher">
+          <svg viewBox="0 0 24 24" id="eyeIc"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+      <p class="err" id="err" role="alert"></p>
+      <button class="btn primary" id="go" type="submit">Se connecter</button>
+      <p class="foot"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span><span id="host"></span>, session gardée 30 jours</span></p>
+    </form>
+  </div>
+  <div class="below">
+    <span><a href="/ca.crt" id="caLink">Installer le certificat de sécurité</a> pour supprimer l'avertissement du navigateur.</span>
+    <button type="button" class="forget" id="forget">Oublier cet appareil</button>
+  </div>
 </main>
 <script>
 'use strict';
 const $ = (s) => document.getElementById(s);
 $('host').textContent = location.host;
+// thème clair ou sombre, partagé avec l'application
+const SUN = '<path d="M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4"/><circle cx="12" cy="12" r="4"/>';
+const MOON = '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>';
+const isDark = () => document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+function drawTheme() {
+  $('themeIc').innerHTML = isDark() ? SUN : MOON;
+  $('theme').setAttribute('aria-label', isDark() ? 'Passer en mode clair' : 'Passer en mode sombre');
+}
+$('theme').addEventListener('click', () => {
+  const v = isDark() ? 'light' : 'dark';
+  document.documentElement.dataset.theme = v;
+  try { localStorage.setItem('theme', v); } catch { /* stockage indisponible */ }
+  drawTheme();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawTheme);
+drawTheme();
+// « Oublier cet appareil » : seulement s'il reste quelque chose d'enregistré ici
+const mine = () => { try { return Object.keys(localStorage).filter((k) => ['user', 'sortKey', 'sortDir', 'view', 'tab', 'section', 'side', 'theme', 'notif', 'shareDefaults'].includes(k) || k.startsWith('partage.')); } catch { return []; } };
+$('forget').classList.toggle('on', mine().length > 0);
+$('forget').addEventListener('click', () => {
+  if (!confirm('Effacer de ce navigateur le nom, les réglages et les liens de modification de vos notes ? Les fichiers et les notes restent sur le serveur.')) return;
+  try { for (const k of mine()) localStorage.removeItem(k); } catch { /* indisponible */ }
+  delete document.documentElement.dataset.theme;
+  drawTheme();
+  $('forget').classList.remove('on');
+  $('err').textContent = '';
+  $('host').textContent = `${location.host} : appareil oublié`;
+});
 const EYE = '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>';
 const EYE_OFF = '<path d="M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.2 3.9M6.6 6.9C4 8.6 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.7 0 3.2-.4 4.5-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2"/>';
 $('eye').addEventListener('click', () => {

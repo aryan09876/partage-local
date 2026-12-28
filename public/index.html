@@ -5,166 +5,234 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Partage</title>
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%2340a0ff'/%3E%3Cstop offset='1' stop-color='%23006be6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='7.5' fill='url(%23g)'/%3E%3Cpath d='M11 22V10m0 0-4 4m4-4 4 4M21 10v12m0 0-4-4m4 4 4-4' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#fcfcf9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1d19" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2324251f'/%3E%3Cpath d='M11 22V10m0 0-4 4m4-4 4 4M21 10v12m0 0-4-4m4 4 4-4' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { /* stockage indisponible */ }</script>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<header class="head">
-  <div class="head-in">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">
-        <svg viewBox="0 0 32 32"><path d="M11 22V10m0 0-4 4m4-4 4 4M21 10v12m0 0-4-4m4 4 4-4"/></svg>
-      </span>
-      <div class="brand-txt">
-        <h1>Partage</h1>
-        <span class="sub" id="host"></span>
-      </div>
+<div class="shell">
+  <button class="sideback" id="sideBack" aria-label="Fermer le menu" tabindex="-1"></button>
+
+  <!-- barre latérale -->
+  <aside class="sidebar" id="sidebar" aria-label="Navigation">
+    <div class="sb-head">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M11 22V10m0 0-4 4m4-4 4 4M21 10v12m0 0-4-4m4 4 4-4"/></svg></span>
+      <span class="sb-brand"><strong>Partage</strong><span class="sub" id="host"></span></span>
     </div>
-    <div class="status">
-      <span class="live" id="live" data-state="connecting"><i></i><span id="liveText">Connexion…</span></span>
-      <span class="chip" id="online" title="">0 appareil</span>
-      <div class="chip disk" id="disk" title="Espace disque">
-        <div class="meter"><i id="diskFill"></i></div>
-        <span id="diskText">—</span>
-      </div>
-      <button class="chip icon-chip" id="qrBtn" title="Ouvrir sur un autre appareil" aria-label="Ouvrir sur un autre appareil">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></svg>
+    <nav class="sb-nav" aria-label="Sections">
+      <button class="nav-item" data-sec="clips"><svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg><span>Presse-papiers</span><span class="nav-count" id="cClips" hidden></span></button>
+      <button class="nav-item" data-sec="files"><svg viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg><span>Fichiers</span></button>
+      <button class="nav-item" data-sec="notes"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/></svg><span>Notes</span><span class="nav-count" id="cNotes" hidden></span></button>
+      <button class="nav-item" data-sec="activity"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Activité</span></button>
+    </nav>
+    <div class="sb-group">
+      <div class="sb-label"><span>Appareils</span><span class="live" id="live" data-state="connecting"><i></i><span id="liveText">Connexion…</span></span></div>
+      <ul class="sb-devs" id="devList"></ul>
+      <span class="sb-count" id="online">0 appareil</span>
+    </div>
+    <div class="sb-foot">
+      <button class="nav-item" data-sec="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Réglages</span></button>
+      <button class="sb-storage" id="disk" title="Voir ce qui prend de la place">
+        <span class="sb-st-head"><svg viewBox="0 0 24 24"><path d="M4 13h16v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 13l2.5-7h11L20 13"/><path d="M8 17h.01"/></svg><strong>Stockage</strong><span class="sb-st-more">Détail</span></span>
+        <span class="sub" id="diskText">—</span>
+        <span class="meter"><i id="diskFill"></i></span>
       </button>
-      <button class="chip who" id="whoBtn" title="Changer votre nom"><span class="avatar" id="whoAvatar"></span><span id="whoName">…</span></button>
-      <button class="chip icon-chip out" id="logoutBtn" title="Se déconnecter" aria-label="Se déconnecter">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg>
-      </button>
     </div>
-  </div>
-  <div class="topbar" id="topbar" hidden>
-    <div class="topbar-track"><div class="topbar-fill" id="topbarFill"></div></div>
-    <span class="topbar-text" id="topbarText"></span>
-  </div>
-</header>
+  </aside>
 
-<main class="layout">
-  <section class="files">
-    <div class="toolbar">
-      <nav class="crumbs" id="crumbs" aria-label="Emplacement"></nav>
-      <div class="actions">
-        <label class="search">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
-          <input id="search" type="search" placeholder="Rechercher" autocomplete="off" aria-label="Rechercher dans ce dossier">
-        </label>
-        <div class="seg view-seg" role="radiogroup" aria-label="Affichage">
-          <button role="radio" data-view="list" title="Liste" aria-label="Liste"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
-          <button role="radio" data-view="grid" title="Grille" aria-label="Grille"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
-        </div>
-        <button class="btn outline" id="mkdirBtn">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 10.5v5M9.5 13h5"/></svg>
-          <span>Nouveau dossier</span>
-        </button>
-        <button class="btn outline" id="pickFolder">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 16v-5m0 0-2.5 2.5M12 11l2.5 2.5"/></svg>
-          <span>Envoyer un dossier</span>
-        </button>
-        <button class="btn primary" id="pickFiles">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M5 20h14"/></svg>
-          <span>Envoyer des fichiers</span>
-        </button>
-      </div>
-    </div>
-
-    <div class="group" id="filesGroup">
-      <div class="drop" id="drop">
-        <span class="drop-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-5 5m5-5 5 5M5 20h14"/></svg></span>
-        <span class="drop-txt">
-          <strong>Déposez ou collez des fichiers</strong>
-          <span>Glisser-déposer n'importe où, ou Ctrl+V. Pas de limite de taille, reprise automatique en cas de coupure.</span>
-        </span>
-      </div>
-      <div class="list-head" id="listHead">
-        <label class="ck" title="Tout sélectionner"><input type="checkbox" id="selAll" aria-label="Tout sélectionner"><span></span></label>
-        <button data-sort="name">Nom</button>
-        <button data-sort="size">Taille</button>
-        <button data-sort="mtime">Modifié</button>
-        <span></span>
-      </div>
-      <ul class="list" id="list"></ul>
-      <div class="empty" id="empty" hidden></div>
-    </div>
-    <div class="list-foot" id="listFoot"></div>
-  </section>
-
-  <aside class="side" id="side">
-    <div class="seg tabs" role="tablist" aria-label="Panneaux">
-      <button role="tab" data-tab="transfers">Transferts<span class="count" id="cTransfers" hidden></span></button>
-      <button role="tab" data-tab="clips">Presse-papiers<span class="count" id="cClips" hidden></span></button>
-      <button role="tab" data-tab="notes">Notes<span class="count" id="cNotes" hidden></span></button>
-      <button role="tab" data-tab="links">Liens<span class="count" id="cLinks" hidden></span></button>
-      <button role="tab" data-tab="activity">Activité</button>
-    </div>
-
-    <section class="panel transfers" data-panel="transfers">
-      <div class="panel-head">
-        <h2>Transferts</h2>
-        <button class="link" id="clearDone" hidden>Effacer</button>
-      </div>
-      <div class="group">
-        <div class="summary" id="summary" hidden>
-          <svg class="ring big" viewBox="0 0 36 36" aria-hidden="true"><circle class="trk" cx="18" cy="18" r="15.5"/><circle class="val" id="sumRing" cx="18" cy="18" r="15.5" pathLength="100"/></svg>
-          <div class="summary-txt">
-            <strong id="sumRight" class="num"></strong>
-            <span id="sumLeft"></span>
+  <div class="inset">
+    <header class="bar">
+      <button class="btn ghost icon" id="sideToggle" aria-label="Afficher ou masquer le menu" title="Menu"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+      <span class="vsep" aria-hidden="true"></span>
+      <h1 id="secTitle">Presse-papiers</h1>
+      <div class="bar-actions">
+        <div class="popwrap">
+          <button class="btn outline" id="trBtn" aria-haspopup="dialog" aria-expanded="false" title="Transferts"><svg viewBox="0 0 24 24"><path d="M8 17V5m0 0L4 9m4-4 4 4M16 7v12m0 0-4-4m4 4 4-4"/></svg><span class="tr-lab" id="trLabel">Transferts</span><span class="count" id="cTransfers" hidden></span></button>
+          <div class="popover tr-pop" id="trPop" role="dialog" aria-label="Transferts" hidden>
+            <div class="pop-head"><strong>Transferts</strong><button class="link" id="clearDone" hidden>Effacer les terminés</button></div>
+            <p class="muted-txt">Un envoi coupé reprend tout seul là où il s'était arrêté.</p>
+            <div class="summary" id="summary" hidden>
+              <svg class="ring big" viewBox="0 0 36 36" aria-hidden="true"><circle class="trk" cx="18" cy="18" r="15.5"/><circle class="val" id="sumRing" cx="18" cy="18" r="15.5" pathLength="100"/></svg>
+              <div class="summary-txt"><strong id="sumRight" class="num"></strong><span id="sumLeft"></span></div>
+            </div>
+            <ul class="tlist" id="tlist"></ul>
+            <p class="placeholder" id="tEmpty">Aucun transfert. Les envois des autres appareils s'affichent aussi ici.</p>
           </div>
         </div>
-        <ul class="tlist" id="tlist"></ul>
-        <p class="placeholder" id="tEmpty">Aucun transfert. Les envois des autres appareils s'affichent aussi ici.</p>
+        <button class="btn ghost icon" id="qrBtn" title="Ouvrir sur un autre appareil" aria-label="Ouvrir sur un autre appareil"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></svg></button>
+        <button class="btn ghost icon" id="themeBtn" aria-label="Changer de thème" title="Clair ou sombre"><svg viewBox="0 0 24 24" id="themeIc"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
       </div>
-    </section>
+    </header>
+    <div class="topbar" id="topbar" hidden>
+      <div class="topbar-track"><div class="topbar-fill" id="topbarFill"></div></div>
+      <span class="topbar-text" id="topbarText"></span>
+    </div>
 
-    <section class="panel clips" data-panel="clips" hidden>
-      <div class="panel-head">
-        <h2>Presse-papiers</h2>
-        <button class="link" id="clearClips" hidden>Tout effacer</button>
-      </div>
-      <div class="group">
-        <form class="clip-new" id="clipForm">
-          <textarea id="clipText" rows="3" placeholder="Écrivez ou collez du texte, un lien, un code… Il apparaît aussitôt sur tous les appareils." aria-label="Texte à partager"></textarea>
-          <div class="clip-bar">
+    <main class="content">
+      <!-- PRESSE-PAPIERS -->
+      <section class="sec" data-panel="clips" hidden>
+        <form class="card composer" id="clipForm">
+          <textarea class="textarea" id="clipText" rows="3" placeholder="Écrivez ou collez un texte, un lien, une commande… Il apparaît aussitôt sur vos appareils." aria-label="Texte à partager"></textarea>
+          <div class="secret-box" id="secretBox" hidden>
+            <label class="field"><span class="label">Mot de passe pour l'afficher, facultatif</span><input class="input" type="password" id="clipPw" autocomplete="new-password" placeholder="Aucun, l'œil suffit"></label>
+            <span class="muted-txt" id="secretHint">Masqué sur les autres écrans, effacé partout 5 minutes après l'envoi.</span>
+          </div>
+          <div class="composer-bar">
+            <select class="select" id="clipTo" aria-label="Envoyer à"><option value="">Tous les appareils</option></select>
+            <label class="switch-l"><button type="button" class="switch" id="clipSecret" role="switch" aria-checked="false" aria-label="Secret"><i></i></button><span>Secret</span></label>
             <span class="hint" id="clipHint">Ctrl+Entrée pour envoyer</span>
-            <button type="button" class="btn outline sm" id="clipPaste">Coller</button>
-            <button type="submit" class="btn primary sm" id="clipSend">Partager</button>
+            <span class="composer-btns">
+              <button type="button" class="btn outline" id="clipPaste">Coller</button>
+              <button type="submit" class="btn primary" id="clipSend">Envoyer</button>
+            </span>
           </div>
         </form>
+        <div class="sec-head"><span class="muted-txt" id="clipCount"></span><button class="link" id="clearClips" hidden>Tout effacer</button></div>
         <ul class="clist" id="clist"></ul>
-        <p class="placeholder" id="clipEmpty">Rien dans le presse-papiers partagé.</p>
-      </div>
-    </section>
+        <p class="placeholder" id="clipEmpty">Rien dans le presse-papiers partagé. Ce que vous envoyez ici apparaît aussitôt sur vos autres appareils.</p>
+      </section>
 
-    <section class="panel notes" data-panel="notes" hidden>
-      <div class="panel-head"><h2>Notes partagées</h2><button class="link" id="noteNew">Nouvelle note</button></div>
-      <div class="group">
-        <p class="notes-intro">Un bloc-notes avec un lien court : tout le monde peut le lire (protégé par mot de passe si vous voulez), seul vous pouvez le modifier. Les changements apparaissent en direct.</p>
+      <!-- FICHIERS -->
+      <section class="sec files" data-panel="files" hidden>
+        <div class="toolbar">
+          <nav class="crumbs" id="crumbs" aria-label="Emplacement"></nav>
+          <div class="actions">
+            <label class="search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+              <input id="search" type="search" placeholder="Rechercher" autocomplete="off" aria-label="Rechercher dans ce dossier">
+            </label>
+            <div class="seg view-seg" role="radiogroup" aria-label="Affichage">
+              <button role="radio" data-view="list" title="Liste" aria-label="Liste"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
+              <button role="radio" data-view="grid" title="Grille" aria-label="Grille"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
+            </div>
+            <button class="btn outline" id="mkdirBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 10.5v5M9.5 13h5"/></svg><span>Nouveau dossier</span></button>
+            <button class="btn outline" id="pickFolder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 16v-5m0 0-2.5 2.5M12 11l2.5 2.5"/></svg><span>Envoyer un dossier</span></button>
+            <button class="btn primary" id="pickFiles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M5 20h14"/></svg><span>Envoyer des fichiers</span></button>
+          </div>
+        </div>
+        <div class="filterbar" id="fileFilter"></div>
+        <div class="group" id="filesGroup">
+          <div class="drop" id="drop">
+            <span class="drop-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-5 5m5-5 5 5M5 20h14"/></svg></span>
+            <span class="drop-txt"><strong>Déposez ou collez des fichiers</strong><span>Glisser-déposer n'importe où, ou Ctrl+V. Pas de limite de taille, reprise automatique en cas de coupure.</span></span>
+          </div>
+          <div class="list-head" id="listHead">
+            <label class="ck" title="Tout sélectionner"><input type="checkbox" id="selAll" aria-label="Tout sélectionner"><span></span></label>
+            <button data-sort="name">Nom</button>
+            <button data-sort="size">Taille</button>
+            <button data-sort="mtime">Modifié</button>
+            <span></span>
+          </div>
+          <ul class="list" id="list"></ul>
+          <div class="empty" id="empty" hidden></div>
+        </div>
+        <div class="list-foot" id="listFoot"></div>
+      </section>
+
+      <!-- NOTES -->
+      <section class="sec" data-panel="notes" hidden>
+        <div class="sec-tools">
+          <div class="filterbar" id="noteFilter"></div>
+          <button class="btn primary" id="noteNew"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Nouvelle note</span></button>
+        </div>
+        <p class="muted-txt notes-intro">Un bloc-notes avec un lien court : tout le monde peut le lire, en direct, et vous seul pouvez le modifier. Vous pouvez le protéger par mot de passe.</p>
         <ul class="clist" id="nlist"></ul>
         <p class="placeholder" id="notesEmpty">Aucune note créée depuis cet appareil.</p>
-      </div>
-    </section>
+      </section>
 
-    <section class="panel links" data-panel="links" hidden>
-      <div class="panel-head"><h2>Liens publics</h2></div>
-      <div class="group">
-        <ul class="llist" id="llist"></ul>
-        <p class="placeholder" id="linksEmpty">Aucun lien public. Utilisez « Partager » sur un fichier ou un dossier pour en créer un : il s'ouvre sans mot de passe.</p>
-      </div>
-    </section>
+      <!-- ACTIVITÉ -->
+      <section class="sec narrow" data-panel="activity" hidden>
+        <div class="sec-tools">
+          <div class="filterbar" id="actFilter"></div>
+          <button class="btn destructive" id="clearFeed" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span>Vider</span></button>
+        </div>
+        <div class="card flush"><ul class="feed" id="feed"></ul><p class="placeholder" id="feedEmpty">Rien pour l'instant.</p></div>
+        <p class="muted-txt">L'activité est partagée entre tous les appareils connectés.</p>
+      </section>
 
-    <section class="panel activity" data-panel="activity" hidden>
-      <div class="panel-head"><h2>Activité</h2><button class="link" id="clearFeed" hidden>Effacer</button></div>
-      <div class="group">
-        <ul class="feed" id="feed"></ul>
-        <p class="placeholder" id="feedEmpty">Rien pour l'instant.</p>
-      </div>
-    </section>
-  </aside>
-</main>
+      <!-- RÉGLAGES -->
+      <section class="sec narrow" data-panel="settings" hidden>
+        <div class="popwrap">
+          <button class="btn outline rubric-btn" id="rubricBtn" aria-haspopup="menu" aria-expanded="false"><span class="muted">Rubrique</span><strong id="rubricLabel">Général</strong><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+          <div class="popover menu-pop" id="rubricMenu" role="menu" hidden>
+            <button role="menuitemradio" data-rub="general">Général<span>Apparence, nom, notifications, session</span></button>
+            <button role="menuitemradio" data-rub="security">Sécurité<span>Mot de passe du serveur</span></button>
+            <button role="menuitemradio" data-rub="share">Partage<span>Valeurs par défaut, liens actifs</span></button>
+            <button role="menuitemradio" data-rub="storage">Stockage<span>Espace, nettoyage, Google Drive</span></button>
+          </div>
+        </div>
+
+        <div class="rub" data-rub-panel="general">
+          <div class="card">
+            <div class="card-h"><h2>Apparence</h2><p id="themeHint">Suit le réglage clair ou sombre du système.</p></div>
+            <div class="seg full" id="themeSeg" role="radiogroup" aria-label="Thème"><button type="button" data-v="auto">Auto</button><button type="button" data-v="light">Clair</button><button type="button" data-v="dark">Sombre</button></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2>Cet appareil</h2><p id="meInfo">Affiché aux autres dans l'activité en direct.</p></div>
+            <label class="field"><span class="label">Nom affiché aux autres appareils</span><input class="input" id="meName" maxlength="40" placeholder="Vide : votre adresse IP" autocomplete="off"></label>
+            <div class="row-split"><span class="rs-t"><strong>Oublier cet appareil</strong><span class="muted-txt">Efface ce qui est enregistré ici (nom, réglages, liens de modification de vos notes) et déconnecte.</span></span><button class="btn outline" id="forgetBtn">Oublier…</button></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2>Notifications</h2><p id="notifHint">Sur cet appareil, quand l'onglet est ouvert en arrière-plan.</p></div>
+            <div class="sw-row"><span class="rs-t"><strong>Un fichier arrive</strong><span class="muted-txt">Envoyé depuis un autre appareil</span></span><button type="button" class="switch" data-notif="file" role="switch" aria-checked="false" aria-label="Notifier quand un fichier arrive"><i></i></button></div>
+            <div class="sw-row"><span class="rs-t"><strong>Un texte arrive</strong><span class="muted-txt">Dans le presse-papiers partagé</span></span><button type="button" class="switch" data-notif="clip" role="switch" aria-checked="false" aria-label="Notifier quand un texte arrive"><i></i></button></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2>Session</h2><p>Cet appareil reste connecté 30 jours sans redemander le mot de passe.</p></div>
+            <div class="row-split"><span class="muted-txt">Pour changer d'appareil ou par prudence.</span><button class="btn destructive" id="logoutBtn"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg><span>Se déconnecter</span></button></div>
+          </div>
+        </div>
+
+        <div class="rub" data-rub-panel="security" hidden>
+          <form class="card" id="pwForm">
+            <div class="card-h"><h2>Mot de passe du serveur</h2><p>Celui que chaque appareil saisit pour se connecter.</p></div>
+            <label class="field"><span class="label">Mot de passe actuel</span><input class="input" type="password" id="pwCur" autocomplete="current-password"></label>
+            <div class="grid2">
+              <label class="field"><span class="label">Nouveau mot de passe</span><input class="input" type="password" id="pwNew" autocomplete="new-password" minlength="8"><span class="muted-txt" id="pwStrength">Au moins 8 caractères.</span></label>
+              <label class="field"><span class="label">Confirmer</span><input class="input" type="password" id="pwConf" autocomplete="new-password"><span class="err-txt" id="pwMismatch" hidden>Les deux mots de passe sont différents.</span></label>
+            </div>
+            <p class="err-txt" id="pwErr" role="alert" hidden></p>
+            <div class="row-split"><span class="muted-txt">Les autres appareils devront se reconnecter.</span><button type="submit" class="btn primary" id="pwGo" disabled>Changer le mot de passe</button></div>
+          </form>
+          <div class="card soon">
+            <div class="card-h"><h2>Clés d'accès et appareils connectés</h2><p>Prévu à l'étape 2 : clés pour un script ou un raccourci, et liste des appareils avec leur adresse IP.</p></div>
+          </div>
+        </div>
+
+        <div class="rub" data-rub-panel="share" hidden>
+          <div class="card">
+            <div class="card-h"><h2>Liens publics</h2><p>Ce qui est proposé quand vous partagez un fichier ou un dossier.</p></div>
+            <div class="sel-row"><span class="rs-t"><strong>Expiration proposée</strong><span class="muted-txt">Pour chaque nouveau lien</span></span><select class="select" id="defExp"><option value="3600">1 h</option><option value="86400">24 h</option><option value="604800">7 jours</option><option value="2592000">30 jours</option><option value="0">Jamais</option></select></div>
+            <div class="sel-row"><span class="rs-t"><strong>Téléchargements proposés</strong><span class="muted-txt">Avant que le lien ne marche plus</span></span><select class="select" id="defMax"><option value="0">Illimités</option><option value="1">1 seul</option><option value="5">5</option><option value="10">10</option></select></div>
+            <div class="sw-row"><span class="rs-t"><strong>Mot de passe par défaut</strong><span class="muted-txt">Rappeler d'en mettre un à chaque nouveau lien</span></span><button type="button" class="switch" id="defPw" role="switch" aria-checked="false" aria-label="Mot de passe par défaut"><i></i></button></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2>Liens actifs</h2><p id="linksSub">Aucun</p></div>
+            <ul class="llist" id="llist"></ul>
+            <p class="placeholder" id="linksEmpty">Aucun lien public. Utilisez « Partager » sur un fichier ou un dossier pour en créer un.</p>
+          </div>
+        </div>
+
+        <div class="rub" data-rub-panel="storage" hidden>
+          <div class="card">
+            <div class="card-h row"><span><h2>Serveur</h2><p id="stSub">—</p></span><button class="btn outline" id="storageOpen">Voir le détail</button></div>
+            <span class="meter wide"><i id="stFill"></i></span>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2>Nettoyage automatique</h2><p>Pour que les secrets ne traînent pas.</p></div>
+            <div class="sel-row"><span class="rs-t"><strong>Secrets</strong><span class="muted-txt">Effacés partout après</span></span><select class="select" id="defTtl"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="60">1 heure</option></select></div>
+          </div>
+          <div class="card soon">
+            <div class="card-h"><h2>Google Drive</h2><p>Prévu à l'étape 3 : ajouter les 15 Go de votre compte Google à l'espace du serveur.</p></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
 
 <!-- barre de sélection multiple -->
 <div class="selbar" id="selbar" hidden>
@@ -198,35 +266,19 @@
       <h3 id="shTitle">Partager</h3>
       <button class="ib" value="cancel" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
-    <p class="muted-txt" id="shScope">Le lien s'ouvre <b>sans mot de passe</b>, pour toute personne qui peut joindre ce serveur (réseau local ou Tailscale).</p>
+    <p class="muted-txt" id="shScope"></p>
     <div id="shOptions">
-      <div class="field">
-        <span class="label">Expiration</span>
-        <div class="seg full" id="shExp">
-          <button type="button" data-v="3600">1 h</button>
-          <button type="button" data-v="86400">24 h</button>
-          <button type="button" data-v="604800" class="on">7 jours</button>
-          <button type="button" data-v="2592000">30 jours</button>
-          <button type="button" data-v="0">Jamais</button>
+      <div class="opt-list">
+        <div class="opt-row"><span>Le lien expire</span>
+          <div class="seg" id="shExp"><button type="button" data-v="3600">1 h</button><button type="button" data-v="86400">24 h</button><button type="button" data-v="604800" class="on">7 j</button><button type="button" data-v="2592000">30 j</button><button type="button" data-v="0">Jamais</button></div>
         </div>
-      </div>
-      <div class="field">
-        <span class="label">Téléchargements</span>
-        <div class="seg full" id="shMax">
-          <button type="button" data-v="0" class="on">Illimités</button>
-          <button type="button" data-v="1">1 seul</button>
-          <button type="button" data-v="5">5</button>
-          <button type="button" data-v="10">10</button>
+        <div class="opt-row"><span>Téléchargements</span>
+          <div class="seg" id="shMax"><button type="button" data-v="0" class="on">Illimités</button><button type="button" data-v="1">1</button><button type="button" data-v="5">5</button><button type="button" data-v="10">10</button></div>
         </div>
+        <div class="opt-row" id="shNameField" hidden><span>Titre affiché</span><input class="input" id="shName" maxlength="120" placeholder="Facultatif, ex. Photos du labo" autocomplete="off"></div>
+        <div class="opt-row"><span>Mot de passe</span><input class="input" type="password" id="shPw" placeholder="Aucun : le lien suffit" autocomplete="new-password"></div>
       </div>
-      <div class="field" id="shNameField" hidden>
-        <span class="label">Titre affiché (facultatif)</span>
-        <input class="input" id="shName" maxlength="120" placeholder="ex. Photos du week-end" autocomplete="off">
-      </div>
-      <div class="field">
-        <span class="label">Mot de passe (facultatif)</span>
-        <input class="input" type="password" id="shPw" placeholder="Aucun : le lien suffit pour ouvrir" autocomplete="new-password">
-      </div>
+      <p class="muted-txt">Les valeurs proposées se règlent dans Réglages, Partage.</p>
       <div class="dlg-actions">
         <button class="btn outline" value="cancel" formnovalidate>Annuler</button>
         <button class="btn primary" type="button" id="shCreate" autofocus>Créer le lien</button>
@@ -261,6 +313,34 @@
     <div class="qr big" id="qrBox"></div>
     <div class="seg full addr-seg" id="qrAddrs"></div>
     <div class="copyline"><input class="input" id="qrUrl" readonly aria-label="Adresse"><button type="button" class="btn outline" id="qrCopy" autofocus>Copier</button></div>
+  </form>
+</dialog>
+
+<!-- stockage : ce qui prend de la place -->
+<dialog id="storageDlg" class="wide">
+  <form method="dialog" class="st-form">
+    <div class="dlg-head">
+      <span><h3>Stockage du serveur</h3><span class="muted-txt" id="stdSub">Chargement…</span></span>
+      <button class="ib" value="cancel" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="st-bar" id="stdBar" role="img" aria-label="Répartition de l'espace"></div>
+    <div class="st-legend" id="stdLegend"></div>
+    <strong class="st-title">Ce qui prend le plus de place</strong>
+    <ul class="st-list" id="stdList"></ul>
+  </form>
+</dialog>
+
+<!-- étiquettes -->
+<dialog id="tagsDlg">
+  <form method="dialog" id="tagsForm">
+    <div class="dlg-head">
+      <span><h3>Étiquettes</h3><span class="muted-txt" id="tagsFor"></span></span>
+      <button class="ib" value="cancel" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <p class="muted-txt">Communes aux fichiers et aux notes, pour filtrer partout pareil.</p>
+    <div class="tag-picks" id="tagPicks"></div>
+    <div class="copyline"><input class="input" id="tagNew" maxlength="24" placeholder="Nouvelle étiquette" autocomplete="off"><button type="button" class="btn outline" id="tagAdd">Ajouter</button></div>
+    <div class="dlg-actions"><button class="btn outline" value="cancel" formnovalidate>Annuler</button><button class="btn primary" value="ok" id="tagsOk">Enregistrer</button></div>
   </form>
 </dialog>
 

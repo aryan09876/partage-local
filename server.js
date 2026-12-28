@@ -177,6 +177,13 @@ function broadcast(ev) {
   const s = `data: ${JSON.stringify(ev)}\n\n`;
   for (const c of clients) c.res.write(s);
 }
+// Un texte adressé à un appareil n'est envoyé qu'à lui et à son auteur. Le nom d'appareil est
+// déclaré par l'appareil lui-même : c'est un tri, pas une barrière (tous partagent le même mot de passe).
+const canSee = (c, user) => !c.to || c.to === user || c.by === user;
+function broadcastClip(clip) {
+  const s = `data: ${JSON.stringify({ type: 'clip-add', clip: pubClip(clip) })}\n\n`;
+  for (const c of clients) if (canSee(clip, c.user)) c.res.write(s);
+}
 
 function presence() {
   const users = [...new Set([...clients].map((c) => c.user))];
@@ -459,8 +466,71 @@ async function removeItems(rels) {
     await fsp.rm(abs(rel), { recursive: true, force: true });
     done.push(rel);
   }
-  if (done.length) dropSharesUnder(done);
+  if (done.length) { dropSharesUnder(done); dropTagsUnder(done); }
   return done;
+}
+
+// ---------- étiquettes (fichiers et notes) ----------
+const TAG_KEY = /^(f:[^\0]{1,4000}|n:[A-Z0-9]{4,12})$/;
+const under = (k, rel) => k === `f:${rel}` || k.startsWith(`f:${rel}/`);
+function tagsChanged() { tags.save(); broadcast({ type: 'tags', tags: tags.data }); }
+function dropTagsUnder(rels) {
+  let n = 0;
+  for (const k of Object.keys(tags.data)) if (rels.some((r) => under(k, r))) { delete tags.data[k]; n++; }
+  if (n) tagsChanged();
+}
+function moveTags(from, to) {
+  let n = 0;
+  for (const k of Object.keys(tags.data)) {
+    if (!under(k, from)) continue;
+    tags.data[`f:${to}${k.slice(2 + from.length)}`] = tags.data[k];
+    delete tags.data[k];
+    n++;
+  }
+  if (n) tagsChanged();
+}
+async function handleTagsSet(req, res) {
+  const b = await readJson(req, 1 << 14);
+  let key = String(b.key || '');
+  if (key.startsWith('f:')) key = `f:${cleanRel(key.slice(2))}`;
+  if (!TAG_KEY.test(key) || key === 'f:') throw new HttpError(400, 'Élément invalide');
+  if (!Array.isArray(b.tags)) throw new HttpError(400, 'Étiquettes manquantes');
+  const list = [...new Set(b.tags.map((x) => String(x).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 24)).filter(Boolean))].slice(0, 12);
+  if (list.length) tags.data[key] = list; else delete tags.data[key];
+  tagsChanged();
+  sendJson(res, 200, { key, tags: list });
+}
+
+// ---------- ce qui prend de la place ----------
+const KIND_OF = [
+  ['video', /\.(mp4|mkv|webm|mov|avi|m4v|wmv|flv|ts)$/i], ['image', /\.(jpe?g|png|gif|webp|avif|svg|bmp|heic|ico|tiff?|raw)$/i],
+  ['audio', /\.(mp3|wav|ogg|flac|m4a|opus|aac|wma)$/i], ['archive', /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|iso|dmg|deb|rpm|apk|img|ova|qcow2|vmdk)$/i],
+  ['doc', /\.(pdf|docx?|odt|rtf|txt|md|xlsx?|ods|csv|pptx?|odp|epub)$/i],
+];
+async function handleStorage(res) {
+  const files = [];
+  let count = 0;
+  const walk = async (rel, depth) => {
+    if (depth > 32 || count > 200000) return;
+    let items;
+    try { items = await fsp.readdir(abs(rel), { withFileTypes: true }); } catch { return; }
+    for (const d of items) {
+      if (!rel && d.name === TMP_NAME) continue;
+      const r = rel ? `${rel}/${d.name}` : d.name;
+      if (d.isDirectory()) { await walk(r, depth + 1); continue; }
+      if (!d.isFile()) continue;
+      count++;
+      try { const st = await fsp.stat(abs(r)); files.push({ path: r, size: st.size, mtime: st.mtimeMs }); } catch { /* disparu */ }
+    }
+  };
+  await walk('', 0);
+  const kinds = {};
+  for (const f of files) {
+    const k = (KIND_OF.find(([, re]) => re.test(f.path)) || ['other'])[0];
+    kinds[k] = (kinds[k] || 0) + f.size;
+  }
+  files.sort((a, b) => b.size - a.size);
+  sendJson(res, 200, { stats: await getStats(), files: count, used: files.reduce((s, f) => s + f.size, 0), kinds, top: files.slice(0, 40) });
 }
 
 async function handleDelete(req, res, url) {
@@ -495,6 +565,7 @@ async function handleRename(req, res, url) {
   await fsp.mkdir(path.dirname(abs(to)), { recursive: true });
   await fsp.rename(abs(from), abs(to));
   moveShares(from, to);
+  moveTags(from, to);
   log(userOf(req, url), 'rename', `a renommé ${from} → ${to}`);
   changed([dirOf(from), dirOf(to)]);
   sendJson(res, 200, { ok: true });
@@ -519,6 +590,7 @@ const shares = jsonStore('shares.json', []);
 const clips = jsonStore('clips.json', []);
 const notes = jsonStore('notes.json', []);
 const usedCodes = jsonStore('codes.json', []); // codes courts déjà attribués : jamais réutilisés
+const tags = jsonStore('tags.json', {}); // étiquettes : { "f:chemin": [...], "n:CODE": [...] }
 
 // ---------- codes courts (liens publics https://serveur/AB3K) ----------
 // Alphabet sans caractères ambigus (ni 0/O ni 1/I/L) ; insensible à la casse.
@@ -854,6 +926,7 @@ function noteKeyOk(n, key) {
 const pubNote = (n) => ({ code: n.code, title: n.title, text: n.text, by: n.by, createdAt: n.createdAt, updatedAt: n.updatedAt, version: n.version, locked: !!n.pw });
 function noteChanged(n, deleted = false) {
   notes.save();
+  if (deleted && tags.data[`n:${n.code}`]) { delete tags.data[`n:${n.code}`]; tagsChanged(); }
   const subs = noteSubs.get(n.code);
   if (subs) {
     const msg = `data: ${JSON.stringify(deleted ? { type: 'deleted' } : { type: 'update', note: pubNote(n) })}\n\n`;
@@ -1140,19 +1213,63 @@ async function handleZip(req, res, url) {
 
 // ---------- presse-papiers partagé ----------
 const MAX_CLIP = 200000;
+// Un texte « secret » est masqué à l'affichage et effacé partout après un délai.
+// S'il a un mot de passe, son contenu n'est jamais envoyé aux appareils : il faut le déverrouiller.
+const pubClip = ({ pw, ...c }) => (pw ? { ...c, text: '', locked: true, len: c.text.length } : c);
 async function handleClipAdd(req, res, url) {
   const b = await readJson(req, MAX_CLIP * 4 + 1024);
   const text = String(b.text ?? '');
   if (!text.trim()) throw new HttpError(400, 'Texte vide');
   if (text.length > MAX_CLIP) throw new HttpError(413, 'Texte trop long (200 000 caractères maximum)');
   const clip = { id: crypto.randomBytes(8).toString('hex'), text, by: userOf(req, url), t: Date.now() };
+  const to = String(b.to || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40);
+  if (to) clip.to = to;
+  if (b.secret) {
+    const ttl = Math.min(24 * 60, Math.max(1, Number(b.ttlMin) || 5));
+    clip.secret = true;
+    clip.until = clip.t + ttl * 60e3;
+    const password = typeof b.password === 'string' ? b.password.slice(0, 200) : '';
+    if (password) clip.pw = await hashPw(password);
+  }
   clips.data.unshift(clip);
   if (clips.data.length > 100) clips.data.length = 100;
   clips.save();
-  broadcast({ type: 'clip-add', clip });
-  log(clip.by, 'clip', `a ajouté au presse-papiers : « ${text.trim().replace(/\s+/g, ' ').slice(0, 60)}${text.length > 60 ? '…' : ''} »`);
-  sendJson(res, 200, { clip });
+  broadcastClip(clip);
+  const where = to ? ` pour ${to}` : '';
+  // le contenu n'apparaît dans l'activité (vue par tous) que pour un texte ni secret ni adressé
+  const preview = clip.secret || to ? '' : ` : « ${text.trim().replace(/\s+/g, ' ').slice(0, 60)}${text.length > 60 ? '…' : ''} »`;
+  log(clip.by, 'clip', `${clip.secret ? 'a ajouté un secret au presse-papiers' : 'a ajouté au presse-papiers'}${where}${preview}`);
+  sendJson(res, 200, { clip: pubClip(clip) });
 }
+const revealFails = new Map();
+async function handleClipReveal(req, res, url, id) {
+  const ip = ipOf(req);
+  const f = revealFails.get(ip) || { n: 0, until: 0 };
+  if (f.until > Date.now()) throw new HttpError(429, `Trop d'essais. Réessayez dans ${Math.ceil((f.until - Date.now()) / 1000)} s.`);
+  const c = clips.data.find((x) => x.id === id);
+  if (!c || !canSee(c, userOf(req, url))) throw new HttpError(404, 'Texte introuvable ou déjà effacé');
+  if (!c.pw) return sendJson(res, 200, { text: c.text });
+  const b = await readJson(req, 4096);
+  if (!(await pwOk(c, b.password))) {
+    f.n++;
+    if (f.n >= 5) f.until = Date.now() + 60e3;
+    revealFails.set(ip, f);
+    await new Promise((r) => setTimeout(r, 300));
+    throw new HttpError(403, 'Mot de passe incorrect');
+  }
+  revealFails.delete(ip);
+  sendJson(res, 200, { text: c.text });
+}
+// efface les secrets arrivés à échéance
+setInterval(() => {
+  const now = Date.now();
+  const left = clips.data.filter((c) => !c.until || c.until > now);
+  if (left.length !== clips.data.length) {
+    for (const c of clips.data) if (c.until && c.until <= now) broadcast({ type: 'clip-del', id: c.id });
+    clips.data = left;
+    clips.save();
+  }
+}, 5000).unref();
 
 // ---------- Tailscale Funnel : adresse publique (internet) ----------
 let publicUrl = PUBLIC_URL_ENV || null;
@@ -1209,7 +1326,7 @@ async function handleEvents(req, res, url) {
   res.write('retry: 2000\n\n');
   res.write(`data: ${JSON.stringify({
     ...presence(), type: 'hello', you: client.user, activity, uploads: [...uploads.values()].map(pubUpload),
-    shares: shares.data.map(pubShare), clips: clips.data, addresses: serverAddresses(), publicUrl, codeLen: CODE_LEN,
+    shares: shares.data.map(pubShare), clips: clips.data.filter((c) => canSee(c, client.user)).map(pubClip), tags: tags.data, addresses: serverAddresses(), publicUrl, codeLen: CODE_LEN,
     stats: await getStats(), chunkSize: CHUNK,
   })}\n\n`);
   broadcast(presence());
@@ -1292,6 +1409,34 @@ async function handleLogin(req, res, url) {
   log(userOf(req, url), 'login', 's\'est connecté');
   sendJson(res, 200, { ok: true });
 }
+async function handlePassword(req, res, url) {
+  const ip = ipOf(req);
+  const a = attempts.get(ip) || { fails: 0, until: 0 };
+  if (a.until > Date.now()) throw new HttpError(429, `Trop d'essais. Réessayez dans ${Math.ceil((a.until - Date.now()) / 1000)} s.`);
+  const b = await readJson(req, 4096);
+  const next = String(b.next || '');
+  if (next.length < 8) throw new HttpError(400, 'Le nouveau mot de passe doit faire au moins 8 caractères');
+  if (next.length > 200) throw new HttpError(400, 'Mot de passe trop long');
+  if (auth) {
+    const key = await scrypt(String(b.current || ''), auth.salt);
+    if (!crypto.timingSafeEqual(key, Buffer.from(auth.hash, 'hex'))) {
+      a.fails++;
+      if (a.fails >= 5) a.until = Date.now() + Math.min(15 * 60e3, 30e3 * 2 ** (a.fails - 5));
+      attempts.set(ip, a);
+      await new Promise((r) => setTimeout(r, 400));
+      throw new HttpError(403, 'Le mot de passe actuel est incorrect');
+    }
+  }
+  attempts.delete(ip);
+  await setPassword(next);
+  await loadAuth();
+  // ferme les flux temps réel ouverts avec l'ancien mot de passe : chacun doit se reconnecter avec un cookie valide
+  setImmediate(() => { for (const c of [...clients]) { clients.delete(c); c.res.end(); } });
+  // les autres sessions sont invalidées ; celle-ci reste ouverte
+  res.setHeader('set-cookie', `sid=${makeSession()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure(req)}`);
+  log(userOf(req, url), 'login', 'a changé le mot de passe du serveur');
+  sendJson(res, 200, { ok: true });
+}
 setInterval(() => {
   const now = Date.now();
   for (const [ip, a] of attempts) if (a.until < now - 3600e3) attempts.delete(ip);
@@ -1311,6 +1456,7 @@ const STATIC = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/pub.js': ['pub.js', 'text/javascript; charset=utf-8'],
+  '/app.css': ['app.css', 'text/css; charset=utf-8'],
 };
 
 async function handleStatic(res, pathname) {
@@ -1413,6 +1559,12 @@ async function route(req, res) {
     log(userOf(req, url), 'clear', 'a vidé le presse-papiers');
     return sendJson(res, 200, { ok: true });
   }
+  const clr = /^\/api\/clips\/([a-f0-9]{16})\/reveal$/.exec(p);
+  if (m === 'POST' && clr) return handleClipReveal(req, res, url, clr[1]);
+  if (m === 'GET' && p === '/api/tags') return sendJson(res, 200, { tags: tags.data });
+  if (m === 'PUT' && p === '/api/tags') return handleTagsSet(req, res);
+  if (m === 'GET' && p === '/api/storage') return handleStorage(res);
+  if (m === 'POST' && p === '/api/password') return handlePassword(req, res, url);
   const clm = /^\/api\/clips\/([a-f0-9]{16})$/.exec(p);
   if (m === 'DELETE' && clm) {
     clips.data = clips.data.filter((c) => c.id !== clm[1]);
@@ -1545,6 +1697,7 @@ async function shutdown() {
   await notes.flush().catch(() => {});
   await usedCodes.flush().catch(() => {});
   await clips.flush().catch(() => {});
+  await tags.flush().catch(() => {});
   await Promise.all([...uploads.values()].map((u) => { clearTimeout(u.saveTimer); return saveMeta(u).catch(() => {}); }));
   process.exit(0);
 }
@@ -1573,6 +1726,8 @@ if (WIN) process.on('SIGBREAK', shutdown);
   await shares.load();
   await clips.load();
   await notes.load();
+  await tags.load();
+  clips.data = clips.data.filter((c) => !c.until || c.until > Date.now());
   for (const x of [...shares.data, ...notes.data]) if (x.code && !usedCodes.data.includes(x.code)) usedCodes.data.push(x.code);
   migrateShares();
   await fsp.mkdir(ROOT, { recursive: true });
