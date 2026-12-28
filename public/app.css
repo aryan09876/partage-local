@@ -79,7 +79,7 @@ body.side-collapsed .inset { margin-left: 8px; }
 .card { display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: calc(var(--r) * 1.4); background: var(--surface); box-shadow: var(--shadow); min-width: 0; }
 .card.flush { padding: 4px 0; gap: 0; }
 .card-h { display: flex; flex-direction: column; gap: 3px; }
-.card-h.row { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.card-h.split { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .card-h h2 { margin: 0; font: 600 15px/1.3 var(--font-display); letter-spacing: -.01em; }
 .card-h p { margin: 0; color: var(--label-2); font-size: 13.5px; }
 .card.soon { box-shadow: inset 0 0 0 1px var(--sep); background: transparent; border: 1px dashed var(--sep); }
@@ -257,3 +257,19 @@ dialog { border-radius: calc(var(--r) * 1.4); }
 #qrDlg .qr-addr .select { width: 100%; height: 38px; }
 .copyline .input { min-width: 0; }
 .copyline .btn { flex: none; }
+
+/* ---------- appareils, clés d'accès, copies ---------- */
+.dev-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.dev-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--sep); }
+.dev-list li:first-child { border-top: 0; }
+.dev-list .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); flex: none; }
+.dev-list .dot.off { background: var(--label-3); }
+.dl-ic svg { width: 17px; height: 17px; stroke: var(--label-2); stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.dl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dl-body strong { font-weight: 500; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.key-form { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.key-new { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r); background: var(--fill); }
+.input.mono { font-family: var(--mono); font-size: 13px; }
+.clist .copied { display: inline-flex; align-items: center; gap: 4px; color: var(--green); }
+.clist .copied svg { width: 13px; height: 13px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 860px) { .key-form { grid-template-columns: 1fr 1fr; } .key-form .field:first-child { grid-column: 1 / -1; } }

@@ -591,6 +591,8 @@ const clips = jsonStore('clips.json', []);
 const notes = jsonStore('notes.json', []);
 const usedCodes = jsonStore('codes.json', []); // codes courts déjà attribués : jamais réutilisés
 const tags = jsonStore('tags.json', {}); // étiquettes : { "f:chemin": [...], "n:CODE": [...] }
+const sessions = jsonStore('sessions.json', {}); // appareils connectés : { id: { name, ip, ua, created, seen } }
+const apiKeys = jsonStore('keys.json', []); // clés d'accès : [{ id, name, scope, hash, created, exp, last }]
 
 // ---------- codes courts (liens publics https://serveur/AB3K) ----------
 // Alphabet sans caractères ambigus (ni 0/O ni 1/I/L) ; insensible à la casse.
@@ -924,7 +926,20 @@ function noteKeyOk(n, key) {
   const b = Buffer.from(n.keyHash);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
-const pubNote = (n) => ({ code: n.code, title: n.title, text: n.text, by: n.by, createdAt: n.createdAt, updatedAt: n.updatedAt, version: n.version, locked: !!n.pw });
+const pubNote = (n) => ({ code: n.code, title: n.title, text: n.text, by: n.by, createdAt: n.createdAt, updatedAt: n.updatedAt, version: n.version, locked: !!n.pw, profiles: n.profiles || {} });
+// profils de variables d'une procédure : { "Production": { "vlan_id": "30" }, … }
+function cleanProfiles(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) throw new HttpError(400, 'Profils invalides');
+  const out = {};
+  for (const [name, vars] of Object.entries(p).slice(0, 20)) {
+    const n = String(name).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40);
+    if (!n || !vars || typeof vars !== 'object') continue;
+    const v = {};
+    for (const [k, val] of Object.entries(vars).slice(0, 60)) if (/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(k)) v[k] = String(val ?? '').slice(0, 500);
+    out[n] = v;
+  }
+  return out;
+}
 function noteChanged(n, deleted = false) {
   notes.save();
   if (deleted && tags.data[`n:${n.code}`]) { delete tags.data[`n:${n.code}`]; tagsChanged(); }
@@ -1040,6 +1055,7 @@ async function handleNotePublic(req, res, url, n, action, base) {
       n.text = text;
     }
     if (b.title != null) n.title = String(b.title).trim().slice(0, 120);
+    if (b.profiles !== undefined) n.profiles = cleanProfiles(b.profiles);
     if (b.password !== undefined) n.pw = typeof b.password === 'string' && b.password ? await hashPw(b.password.slice(0, 200)) : null;
     n.version++;
     n.updatedAt = Date.now();
@@ -1307,6 +1323,19 @@ async function handleClipAdd(req, res, url) {
   log(clip.by, 'clip', `${clip.secret ? 'a ajouté un secret au presse-papiers' : 'a ajouté au presse-papiers'}${where}${preview}`);
   sendJson(res, 200, { clip: pubClip(clip) });
 }
+// suivi des copies : qui a copié quel texte (un appareil n'est compté qu'une fois)
+function handleClipCopied(req, res, url, id) {
+  const c = clips.data.find((x) => x.id === id);
+  const user = userOf(req, url);
+  if (!c || !canSee(c, user)) throw new HttpError(404, 'Texte introuvable ou déjà effacé');
+  c.copies = (c.copies || []).filter((x) => x.by !== user);
+  c.copies.push({ by: user, t: Date.now() });
+  if (c.copies.length > 20) c.copies = c.copies.slice(-20);
+  clips.save();
+  const s = `data: ${JSON.stringify({ type: 'clip-copied', id, copies: c.copies })}\n\n`;
+  for (const cl of clients) if (canSee(c, cl.user)) cl.res.write(s);
+  sendJson(res, 200, { copies: c.copies });
+}
 const revealFails = new Map();
 async function handleClipReveal(req, res, url, id) {
   const ip = ipOf(req);
@@ -1387,7 +1416,9 @@ async function handleEvents(req, res, url) {
     'x-accel-buffering': 'no',
   });
   try { if (req.httpVersionMajor < 2) res.socket.setNoDelay(true); } catch { /* sans importance */ }
-  const client = { res, user: userOf(req, url) };
+  const client = { res, user: userOf(req, url), sess: sessionOf(req)?.i || null };
+  const sd = client.sess && sessions.data[client.sess];
+  if (sd && sd.name !== client.user) { sd.name = client.user; sessions.save(); }
   clients.add(client);
   res.write('retry: 2000\n\n');
   res.write(`data: ${JSON.stringify({
@@ -1426,9 +1457,39 @@ async function loadAuth() {
 
 const secure = (req) => (req.socket && req.socket.encrypted ? '; Secure' : '');
 const sign = (s) => crypto.createHmac('sha256', auth.secret).update(s).digest('base64url');
-function makeSession() {
-  const payload = Buffer.from(JSON.stringify({ v: auth.v, exp: Date.now() + SESSION_DAYS * 864e5 })).toString('base64url');
+// Chaque session porte un identifiant : on peut lister les appareils et en déconnecter un seul.
+function makeSession(req, url) {
+  const i = crypto.randomBytes(12).toString('base64url');
+  const now = Date.now();
+  sessions.data[i] = { name: url ? userOf(req, url) : ipOf(req), ip: ipOf(req), ua: String(req.headers['user-agent'] || '').slice(0, 300), created: now, seen: now };
+  sessions.save();
+  const payload = Buffer.from(JSON.stringify({ v: auth.v, exp: now + SESSION_DAYS * 864e5, i })).toString('base64url');
   return `${payload}.${sign(payload)}`;
+}
+const sessionCookie = (req, url) => `sid=${makeSession(req, url)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure(req)}`;
+function sessionOf(req) {
+  const c = readCookie(req, 'sid');
+  if (!c || !auth) return null;
+  const [payload, sig] = c.split('.');
+  if (!payload || !sig) return null;
+  const want = Buffer.from(sign(payload));
+  const got = Buffer.from(sig);
+  if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
+  try {
+    const d = JSON.parse(Buffer.from(payload, 'base64url').toString());
+    if (d.v !== auth.v || d.exp <= Date.now()) return null;
+    if (d.i && !sessions.data[d.i]) return null; // appareil déconnecté
+    return d;
+  } catch { return null; }
+}
+function touchSession(req, d) {
+  const s = d && d.i && sessions.data[d.i];
+  if (!s) return;
+  const now = Date.now();
+  if (now - s.seen < 60e3 && s.ip === ipOf(req)) return;
+  s.seen = now;
+  s.ip = ipOf(req);
+  sessions.save();
 }
 function readCookie(req, name) {
   for (const part of (req.headers.cookie || '').split(';')) {
@@ -1439,17 +1500,7 @@ function readCookie(req, name) {
 }
 function isAuthed(req) {
   if (!auth) return true;
-  const c = readCookie(req, 'sid');
-  if (!c) return false;
-  const [payload, sig] = c.split('.');
-  if (!payload || !sig) return false;
-  const want = Buffer.from(sign(payload));
-  const got = Buffer.from(sig);
-  if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return false;
-  try {
-    const d = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    return d.v === auth.v && d.exp > Date.now();
-  } catch { return false; }
+  return !!sessionOf(req);
 }
 
 // anti-force brute : 5 essais libres puis blocage croissant par IP (30 s → 15 min)
@@ -1471,10 +1522,100 @@ async function handleLogin(req, res, url) {
       : 'Mot de passe incorrect.');
   }
   attempts.delete(ip);
-  res.setHeader('set-cookie', `sid=${makeSession()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure(req)}`);
+  res.setHeader('set-cookie', sessionCookie(req, url));
   log(userOf(req, url), 'login', 's\'est connecté');
   sendJson(res, 200, { ok: true });
 }
+// ---------- appareils connectés ----------
+function shortUa(ua) {
+  const os = /iPhone|iPad/.test(ua) ? (/iPad/.test(ua) ? 'iPad' : 'iPhone') : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
+    : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
+  const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome'
+    : /Safari\//.test(ua) ? 'Safari' : /curl|wget|python|node/i.test(ua) ? 'Script' : '';
+  return [br, os].filter(Boolean).join(' sur ') || 'Navigateur inconnu';
+}
+function devicesList(req) {
+  const me = sessionOf(req)?.i;
+  const live = new Map();
+  for (const c of clients) if (c.sess) live.set(c.sess, (live.get(c.sess) || 0) + 1);
+  return Object.entries(sessions.data).map(([id, s]) => ({
+    id, name: s.name, ip: s.ip, device: shortUa(s.ua || ''), created: s.created, seen: s.seen, online: live.has(id), me: id === me,
+  })).sort((a, b) => (b.me - a.me) || (b.online - a.online) || b.seen - a.seen);
+}
+function kickSessions(ids) {
+  for (const id of ids) delete sessions.data[id];
+  sessions.save();
+  for (const c of [...clients]) if (c.sess && ids.includes(c.sess)) { clients.delete(c); c.res.end(); }
+  broadcast(presence());
+  broadcast({ type: 'devices' });
+}
+function handleDevicesDelete(req, res, url, id) {
+  const me = sessionOf(req)?.i;
+  const ids = id ? [id] : Object.keys(sessions.data).filter((x) => x !== me);
+  if (id && !sessions.data[id]) throw new HttpError(404, 'Appareil introuvable');
+  if (id && id === me) throw new HttpError(400, 'Pour cet appareil, utilisez « Se déconnecter »');
+  const names = ids.map((x) => sessions.data[x]?.name).filter(Boolean);
+  kickSessions(ids);
+  if (ids.length) log(userOf(req, url), 'login', ids.length === 1 ? `a déconnecté l'appareil ${names[0] || ''}` : `a déconnecté ${ids.length} appareils`);
+  sendJson(res, 200, { ok: true, count: ids.length });
+}
+
+// ---------- clés d'accès (scripts, raccourcis) ----------
+// Format : pk_<id>_<secret>. Seule l'empreinte du secret est gardée ; la clé n'est montrée qu'à sa création.
+const KEY_SCOPES = {
+  clip: 'Presse-papiers seulement', read: 'Lecture seule', write: 'Lecture et envoi', full: 'Accès complet',
+};
+function apiKeyOf(req) {
+  const h = String(req.headers.authorization || '');
+  const raw = h.startsWith('Bearer ') ? h.slice(7).trim() : String(req.headers['x-api-key'] || '').trim();
+  const m = /^pk_([A-Za-z0-9_-]{8,16})_([A-Za-z0-9_-]{20,64})$/.exec(raw);
+  if (!m) return raw ? false : null;
+  const k = apiKeys.data.find((x) => x.id === m[1]);
+  if (!k || (k.exp && k.exp < Date.now())) return false;
+  const a = Buffer.from(keyHash(m[2]));
+  const b = Buffer.from(k.hash);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  if (Date.now() - (k.last || 0) > 60e3) { k.last = Date.now(); apiKeys.save(); }
+  return k;
+}
+const READ_ROUTE = (m, p) => ((m === 'GET' || m === 'HEAD') && (p === '/api/list' || p.startsWith('/f/') || p === '/zip' || p === '/api/stats'
+  || p === '/api/storage' || p === '/api/tags' || p === '/api/clips')) || (m === 'POST' && p === '/zip');
+const SEND_ROUTE = (m, p) => (m === 'POST' && (p === '/api/clips' || p === '/api/upload/init' || p === '/api/mkdir' || p === '/api/notes'
+  || /^\/api\/upload\/[a-f0-9]{32}\/complete$/.test(p))) || (m === 'PUT' && /^\/api\/upload\/[a-f0-9]{32}\/\d+$/.test(p));
+const ADMIN_ROUTE = (p) => p === '/api/password' || p.startsWith('/api/keys') || p.startsWith('/api/devices') || p === '/api/logout';
+function keyAllows(k, m, p) {
+  if (ADMIN_ROUTE(p)) return false; // gestion des accès : jamais avec une clé
+  if (k.scope === 'full') return true;
+  if (k.scope === 'clip') return (m === 'POST' || m === 'GET') && p === '/api/clips';
+  if (k.scope === 'read') return READ_ROUTE(m, p);
+  if (k.scope === 'write') return READ_ROUTE(m, p) || SEND_ROUTE(m, p);
+  return false;
+}
+const pubKey = (k) => ({ id: k.id, name: k.name, scope: k.scope, scopeLabel: KEY_SCOPES[k.scope], created: k.created, exp: k.exp, last: k.last || 0, by: k.by });
+async function handleKeyCreate(req, res, url) {
+  const b = await readJson(req, 4096);
+  const name = String(b.name || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60);
+  if (!name) throw new HttpError(400, 'Donnez un nom à la clé (par exemple « Raccourci iPhone »)');
+  if (!KEY_SCOPES[b.scope]) throw new HttpError(400, 'Droits inconnus');
+  if (apiKeys.data.length >= 50) throw new HttpError(507, 'Trop de clés (50 maximum)');
+  const days = Number(b.days) || 0;
+  const id = crypto.randomBytes(6).toString('base64url');
+  const secret = crypto.randomBytes(24).toString('base64url');
+  const k = { id, name, scope: b.scope, hash: keyHash(secret), created: Date.now(), exp: days > 0 ? Date.now() + Math.min(days, 3650) * 864e5 : 0, last: 0, by: userOf(req, url) };
+  apiKeys.data.push(k);
+  apiKeys.save();
+  log(k.by, 'login', `a créé la clé d'accès « ${name} » (${KEY_SCOPES[k.scope].toLowerCase()})`);
+  sendJson(res, 200, { key: pubKey(k), secret: `pk_${id}_${secret}` });
+}
+function handleKeyDelete(req, res, url, id) {
+  const k = apiKeys.data.find((x) => x.id === id);
+  if (!k) throw new HttpError(404, 'Clé introuvable');
+  apiKeys.data = apiKeys.data.filter((x) => x !== k);
+  apiKeys.save();
+  log(userOf(req, url), 'login', `a révoqué la clé d'accès « ${k.name} »`);
+  sendJson(res, 200, { ok: true });
+}
+
 async function handlePassword(req, res, url) {
   const ip = ipOf(req);
   const a = attempts.get(ip) || { fails: 0, until: 0 };
@@ -1496,10 +1637,11 @@ async function handlePassword(req, res, url) {
   attempts.delete(ip);
   await setPassword(next);
   await loadAuth();
+  sessions.data = {};
   // ferme les flux temps réel ouverts avec l'ancien mot de passe : chacun doit se reconnecter avec un cookie valide
   setImmediate(() => { for (const c of [...clients]) { clients.delete(c); c.res.end(); } });
   // les autres sessions sont invalidées ; celle-ci reste ouverte
-  res.setHeader('set-cookie', `sid=${makeSession()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure(req)}`);
+  res.setHeader('set-cookie', sessionCookie(req, url));
   log(userOf(req, url), 'login', 'a changé le mot de passe du serveur');
   sendJson(res, 200, { ok: true });
 }
@@ -1603,16 +1745,40 @@ async function route(req, res) {
     return res.end(body);
   }
 
-  if (!isAuthed(req)) {
+  const key = apiKeyOf(req);
+  if (key === false) throw new HttpError(401, 'Clé d\'accès invalide, expirée ou révoquée');
+  if (key) {
+    if (!keyAllows(key, m, p)) throw new HttpError(403, `Cette clé (« ${key.name} », ${KEY_SCOPES[key.scope].toLowerCase()}) ne permet pas cette action`);
+    req.headers['x-user'] = encodeURIComponent(`clé ${key.name}`.slice(0, 40));
+  }
+  const sess = key ? null : sessionOf(req);
+  if (!key && auth && !sess) {
     if (p.startsWith('/api/')) throw new HttpError(401, 'Session expirée, reconnectez-vous');
     const next = p === '/' ? '' : `?next=${encodeURIComponent(req.url)}`;
     res.writeHead(302, { location: `/login${next}`, 'cache-control': 'no-store' });
     return res.end();
   }
+  if (sess) {
+    touchSession(req, sess);
+    // ancienne session sans identifiant : on la remplace pour qu'elle apparaisse dans les appareils
+    if (!sess.i && p === '/' && m === 'GET') res.setHeader('set-cookie', sessionCookie(req, url));
+  }
   if (p === '/api/logout' && m === 'POST') {
+    if (sess?.i) { kickSessions([sess.i]); }
     res.setHeader('set-cookie', `sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure(req)}`);
     return sendJson(res, 200, { ok: true });
   }
+  if (m === 'GET' && p === '/api/devices') return sendJson(res, 200, { devices: devicesList(req) });
+  if (m === 'DELETE' && p === '/api/devices') return handleDevicesDelete(req, res, url, null);
+  const dvm = /^\/api\/devices\/([A-Za-z0-9_-]{12,24})$/.exec(p);
+  if (m === 'DELETE' && dvm) return handleDevicesDelete(req, res, url, dvm[1]);
+  if (m === 'GET' && p === '/api/keys') return sendJson(res, 200, { keys: apiKeys.data.map(pubKey), scopes: KEY_SCOPES });
+  if (m === 'POST' && p === '/api/keys') return handleKeyCreate(req, res, url);
+  const kym = /^\/api\/keys\/([A-Za-z0-9_-]{8,16})$/.exec(p);
+  if (m === 'DELETE' && kym) return handleKeyDelete(req, res, url, kym[1]);
+  if (m === 'GET' && p === '/api/clips') { const u = userOf(req, url); return sendJson(res, 200, { clips: clips.data.filter((c) => canSee(c, u)).map(pubClip) }); }
+  const ccm = /^\/api\/clips\/([a-f0-9]{16})\/copied$/.exec(p);
+  if (m === 'POST' && ccm) return handleClipCopied(req, res, url, ccm[1]);
 
   if ((m === 'GET' || m === 'HEAD') && STATIC[p]) return handleStatic(res, p);
   if ((m === 'GET' || m === 'HEAD') && p.startsWith('/f/')) {
@@ -1777,6 +1943,8 @@ async function shutdown() {
   await usedCodes.flush().catch(() => {});
   await clips.flush().catch(() => {});
   await tags.flush().catch(() => {});
+  await sessions.flush().catch(() => {});
+  await apiKeys.flush().catch(() => {});
   await Promise.all([...uploads.values()].map((u) => { clearTimeout(u.saveTimer); return saveMeta(u).catch(() => {}); }));
   process.exit(0);
 }
@@ -1807,6 +1975,9 @@ if (WIN) process.on('SIGBREAK', shutdown);
   await clips.load();
   await notes.load();
   await tags.load();
+  await sessions.load();
+  await apiKeys.load();
+  for (const [i, s] of Object.entries(sessions.data)) if (s.created + SESSION_DAYS * 864e5 < Date.now()) delete sessions.data[i];
   clips.data = clips.data.filter((c) => !c.until || c.until > Date.now());
   for (const x of [...shares.data, ...notes.data]) if (x.code && !usedCodes.data.includes(x.code)) usedCodes.data.push(x.code);
   migrateShares();

@@ -234,6 +234,50 @@ test('pages : fichiers appelés avec une empreinte de version (contre le cache d
   assert.equal((await req(app.text.match(/\/app\.css\?v=[a-f0-9]{10}/)[0])).status, 200);
 });
 
+test('appareils : liste avec IP, déconnexion d\'un seul appareil', async () => {
+  const other = await req('/login', { method: 'POST', body: { password: PW }, auth: false, headers: { 'x-user': 'Tablette', 'user-agent': 'Mozilla/5.0 (iPad) Safari/605.1' } });
+  const oc = other.headers.get('set-cookie').split(';')[0];
+  assert.equal((await req('/api/stats', { headers: { cookie: oc }, auth: false })).status, 200);
+  const list = (await req('/api/devices')).json.devices;
+  const tab = list.find((d) => d.name === 'Tablette');
+  assert.ok(tab && tab.ip && tab.device.includes('iPad'));
+  assert.ok(list.some((d) => d.me));
+  assert.equal((await req(`/api/devices/${tab.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await req('/api/stats', { headers: { cookie: oc }, auth: false })).status, 401, 'appareil déconnecté');
+  assert.equal((await req('/api/stats')).status, 200, 'cet appareil reste connecté');
+});
+
+test('clés d\'accès : droits respectés, gestion impossible avec une clé, révocation', async () => {
+  const c = await req('/api/keys', { method: 'POST', body: { name: 'Raccourci', scope: 'clip', days: 30 } });
+  assert.equal(c.status, 200, c.text);
+  const k = c.json.secret;
+  assert.match(k, /^pk_/);
+  const withKey = (p, o = {}) => req(p, { ...o, auth: false, headers: { authorization: `Bearer ${k}`, ...(o.headers || {}) } });
+  assert.equal((await withKey('/api/clips', { method: 'POST', body: { text: 'depuis un script' } })).status, 200);
+  assert.ok((await withKey('/api/clips')).json.clips.some((x) => x.text === 'depuis un script'));
+  assert.equal((await withKey('/api/list')).status, 403, 'presse-papiers seulement');
+  assert.equal((await withKey('/api/keys')).status, 403, 'jamais de gestion avec une clé');
+  assert.equal((await req('/api/stats', { auth: false, headers: { authorization: 'Bearer pk_faux12345_xxxxxxxxxxxxxxxxxxxxxxxx' } })).status, 401);
+  const full = (await req('/api/keys', { method: 'POST', body: { name: 'Sauvegarde', scope: 'read' } })).json;
+  assert.equal((await req('/api/list', { auth: false, headers: { 'x-api-key': full.secret } })).status, 200);
+  assert.equal((await req('/api/mkdir', { method: 'POST', body: { path: 'x' }, auth: false, headers: { 'x-api-key': full.secret } })).status, 403);
+  assert.equal((await req(`/api/keys/${c.json.key.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await withKey('/api/clips')).status, 401, 'clé révoquée');
+  await req(`/api/keys/${full.key.id}`, { method: 'DELETE' });
+});
+
+test('presse-papiers : suivi des copies et profils de variables d\'une note', async () => {
+  const r = await req('/api/clips', { method: 'POST', body: { text: 'show vlan brief' } });
+  await req(`/api/clips/${r.json.clip.id}/copied`, { method: 'POST', body: {}, headers: { 'x-user': 'PC bureau' } });
+  const cp = await req(`/api/clips/${r.json.clip.id}/copied`, { method: 'POST', body: {}, headers: { 'x-user': 'PC bureau' } });
+  assert.equal(cp.json.copies.length, 1, 'un appareil compté une fois');
+  await req(`/api/clips/${r.json.clip.id}`, { method: 'DELETE' });
+  const n = (await req('/api/notes', { method: 'POST', body: { title: 'Procédure', text: 'vlan {{vlan_id}}' } })).json;
+  const up = await req(`/${n.note.code}`, { method: 'PUT', auth: false, headers: { 'x-note-key': n.key }, body: { profiles: { Production: { vlan_id: '30', 'mauvais nom': 'x' }, Labo: { vlan_id: '99' } } } });
+  assert.deepEqual(up.json.note.profiles, { Production: { vlan_id: '30' }, Labo: { vlan_id: '99' } });
+  await req(`/${n.note.code}`, { method: 'DELETE', auth: false, headers: { 'x-note-key': n.key } });
+});
+
 test('anti-énumération : trop de codes inexistants → blocage temporaire', async () => {
   let last = 0;
   const A = 'ABCDEFGHJKMNPQRSTUVWXYZ';

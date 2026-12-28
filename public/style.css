@@ -728,3 +728,37 @@ body.note-page .sp { width: min(860px, 100%); justify-items: stretch; text-align
   .n-print a { color: #000; }
   .n-print img { display: block; max-width: 100%; max-height: 23cm; height: auto; margin: 6pt 0; break-inside: avoid; }
 }
+
+/* ---------- notes : procédures ---------- */
+.n-vars { display: flex; flex-direction: column; gap: 12px; margin: 0 0 14px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow); }
+.n-vars-head { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
+.n-vars-head .select { min-width: 190px; }
+.n-vars-sp { flex: 1; }
+.n-vars-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 10px; }
+.n-vars-grid .input { width: 100%; margin: 0; font-family: var(--mono); font-size: 13.5px; }
+.label.mono, .n-help code { font-family: var(--mono); }
+.n-var { padding: 0 4px; border-radius: 5px; background: color-mix(in oklch, var(--green) 16%, transparent); color: inherit; font-weight: 500; }
+.n-var.empty { background: color-mix(in oklch, var(--orange) 22%, transparent); font-style: italic; }
+.n-code { position: relative; margin: 4px 0; border-radius: 12px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--sep); white-space: normal; }
+.n-code pre { margin: 0; padding: 12px 84px 12px 14px; overflow-x: auto; font: 13.5px/1.55 var(--mono); white-space: pre; }
+.n-code .btn { position: absolute; top: 8px; right: 8px; }
+.n-check { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; cursor: pointer; white-space: normal; }
+.n-check input { width: 17px; height: 17px; margin: 3px 0 0; accent-color: var(--blue); flex: none; }
+.n-check.done > span { color: var(--label-2); text-decoration: line-through; }
+.n-preview { margin: 0; }
+.n-help { margin: 10px 0 0; font-size: 12.5px; color: var(--label-2); }
+.n-help code { padding: 0 3px; border-radius: 4px; background: var(--fill); font-size: 11.5px; }
+@media print {
+  .n-print .n-code { background: #f3f3f0; box-shadow: none; border: 1px solid #ccc; }
+  .n-print .n-code .btn { display: none; }
+  .n-print .n-var { background: none; font-weight: 600; }
+  .n-print .n-check input { accent-color: #000; }
+}
+
+/* menu déroulant (pages publiques et application) */
+.select {
+  height: 34px; min-width: 0; padding: 0 30px 0 11px; border: 1px solid var(--sep); border-radius: var(--r-sm); background-color: var(--surface);
+  color: var(--label); font: inherit; font-size: 14px; cursor: pointer; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5M7 9l5-5 5 5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 8px center; background-size: 15px;
+}

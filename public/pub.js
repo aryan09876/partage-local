@@ -84,18 +84,180 @@ if (root) {
 
   const safeName = () => (note.title || 'note').replace(/[/\\:*?"<>|]/g, '_').slice(0, 100);
   // texte affiché : liens cliquables, images à leur place
-  // le texte est découpé d'abord : chaque morceau est échappé puis rendu cliquable séparément,
-  // si bien qu'aucun lien généré ne peut se retrouver dans un attribut d'image
-  function renderBody(text) {
-    const s = String(text ?? '');
+  // ---------- procédures : variables {{nom}}, profils, étapes à cocher, commandes ----------
+  const VAR_RE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]{0,40})\s*\}\}/g;
+  const varsIn = (text) => [...new Set([...String(text).matchAll(VAR_RE)].map((x) => x[1]))];
+  const LS = (k) => `partage.${k}.${code}`;
+  const loadJson = (k, d) => { try { return JSON.parse(localStorage.getItem(LS(k)) || 'null') ?? d; } catch { return d; } };
+  const saveJson = (k, v) => { try { localStorage.setItem(LS(k), JSON.stringify(v)); } catch { /* indisponible */ } };
+  let vals = loadJson('vars', {});
+  let profile = loadJson('profile', '');
+  let checks = loadJson('checks', {});
+  let codeTexts = [];
+  const fill = (s) => String(s).replace(VAR_RE, (all, k) => (vals[k] ? vals[k] : all));
+  const isFence = (l) => /^\s*```/.test(l);
+  const isCmd = (l) => /^\s*\$ /.test(l);
+
+  // chaque morceau de texte est échappé séparément : rien de généré ne se retrouve dans un attribut
+  function inline(s, withLinks = true) {
+    const re = new RegExp(`${IMG_TOKEN.source}|${VAR_RE.source}`, 'g');
     let out = '';
     let last = 0;
-    for (const m of s.matchAll(new RegExp(`${IMG_TOKEN.source}\\n?`, 'g'))) {
-      out += linkify(escH(s.slice(last, m.index)));
-      out += `<img class="n-img" src="${base}/img/${m[2]}" alt="${escH(m[1])}" loading="lazy">`;
+    const txt = (x) => (withLinks ? linkify(escH(x)) : escH(x));
+    for (const m of s.matchAll(re)) {
+      out += txt(s.slice(last, m.index));
+      if (m[2]) out += `<img class="n-img" src="${base}/img/${m[2]}" alt="${escH(m[1])}" loading="lazy">`;
+      else out += vals[m[3]] ? `<mark class="n-var" title="${escH(m[3])}">${escH(vals[m[3]])}</mark>` : `<mark class="n-var empty" title="Variable à remplir">${escH(m[3])}</mark>`;
       last = m.index + m[0].length;
     }
-    return out + linkify(escH(s.slice(last)));
+    return out + txt(s.slice(last));
+  }
+  function codeBlock(lines) {
+    const k = codeTexts.push(fill(lines.join('\n'))) - 1;
+    return `<div class="n-code"><pre><code>${lines.map((l) => inline(l, false)).join('\n')}</code></pre><button class="btn outline sm" type="button" data-copy="${k}">Copier</button></div>`;
+  }
+  function renderBody(text) {
+    codeTexts = [];
+    const lines = String(text ?? '').split('\n');
+    let out = '';
+    let code = null;
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (isFence(l)) { if (code) { out += codeBlock(code); code = null; } else code = []; continue; }
+      if (code) { code.push(l); continue; }
+      if (isCmd(l)) { const cmds = []; while (i < lines.length && isCmd(lines[i])) cmds.push(lines[i++].replace(/^\s*\$ /, '')); i--; out += codeBlock(cmds); continue; }
+      const cb = /^\s*[-*] \[( |x|X)\] (.*)$/.exec(l);
+      if (cb) {
+        const on = checks[i] ?? cb[1] !== ' ';
+        out += `<label class="n-check${on ? ' done' : ''}"><input type="checkbox" data-line="${i}"${on ? ' checked' : ''}><span>${inline(cb[2])}</span></label>`;
+        continue;
+      }
+      out += inline(l);
+      // une ligne qui n'est qu'une image n'ajoute pas de ligne vide en dessous
+      if (i < lines.length - 1 && !new RegExp(`^\\s*${IMG_TOKEN.source}\\s*$`).test(l)) out += '\n';
+    }
+    if (code) out += codeBlock(code);
+    return out;
+  }
+  // clics dans le texte rendu : copier une commande (avec les valeurs), cocher une étape
+  function bindBody(el) {
+    el.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-copy]');
+      if (b) flash(b, (await copyText(codeTexts[Number(b.dataset.copy)])) ? 'Copié ✓' : 'Échec');
+    });
+    el.addEventListener('change', (e) => {
+      const c = e.target.closest('input[data-line]');
+      if (!c) return;
+      checks[c.dataset.line] = c.checked;
+      saveJson('checks', checks);
+      c.closest('label').classList.toggle('done', c.checked);
+    });
+  }
+
+  // panneau des variables : profil (Production, Recette, Labo…) puis une valeur par variable
+  function varsPanel(text) {
+    const names = varsIn(text);
+    if (!names.length) return '';
+    const profs = Object.keys(note.profiles || {});
+    const changed = profile && note.profiles?.[profile] && names.some((k) => (note.profiles[profile][k] || '') !== (vals[k] || ''));
+    return `<section class="n-vars" id="nVars">
+      <div class="n-vars-head"><strong>Variables</strong>
+        <select class="select" id="nProfile" aria-label="Profil">${profs.length ? '' : '<option value="">Aucun profil</option>'}<option value=""${profile ? '' : ' selected'}>Valeurs personnalisées</option>${profs.map((p) => `<option value="${escH(p)}"${p === profile ? ' selected' : ''}>${escH(p)}</option>`).join('')}</select>
+        ${canEdit ? `<button class="btn outline sm" type="button" id="nProfSave">${changed ? `Enregistrer dans « ${escH(profile)} »` : 'Enregistrer comme profil…'}</button>${profile ? '<button class="btn outline sm tint-red" type="button" id="nProfDel">Supprimer le profil</button>' : ''}` : ''}
+        <span class="n-vars-sp"></span>
+        ${codeLinesOf(text).length ? '<button class="btn primary sm" type="button" id="nSh">Exporter en .sh</button>' : ''}
+      </div>
+      <div class="n-vars-grid">${names.map((k) => `<label class="field"><span class="label mono">${escH(k)}</span><input class="input" data-var="${escH(k)}" value="${escH(vals[k] || '')}" placeholder="à remplir" autocomplete="off" spellcheck="false"></label>`).join('')}</div>
+    </section>`;
+  }
+  function bindVars(rerender) {
+    const box = $id('nVars');
+    if (!box) return;
+    box.addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-var]');
+      if (!inp) return;
+      vals[inp.dataset.var] = inp.value;
+      saveJson('vars', vals);
+      rerender(false);
+    });
+    $id('nProfile').onchange = (e) => {
+      profile = e.target.value;
+      saveJson('profile', profile);
+      if (profile && note.profiles?.[profile]) { vals = { ...vals, ...note.profiles[profile] }; saveJson('vars', vals); }
+      rerender(true);
+    };
+    if ($id('nProfSave')) $id('nProfSave').onclick = async () => {
+      let name = profile;
+      if (!name) { name = (prompt('Nom du profil (par exemple Production, Recette, Labo) :') || '').trim().slice(0, 40); if (!name) return; }
+      const names = varsIn(currentText());
+      const prof = {};
+      for (const k of names) prof[k] = vals[k] || '';
+      await saveProfiles({ ...(note.profiles || {}), [name]: prof }, `profil « ${name} » enregistré ✓`);
+      profile = name;
+      saveJson('profile', profile);
+      rerender(true);
+    };
+    if ($id('nProfDel')) $id('nProfDel').onclick = async () => {
+      if (!confirm(`Supprimer le profil « ${profile} » ?`)) return;
+      const p = { ...(note.profiles || {}) };
+      delete p[profile];
+      await saveProfiles(p, 'profil supprimé ✓');
+      profile = '';
+      saveJson('profile', profile);
+      rerender(true);
+    };
+    if ($id('nSh')) $id('nSh').onclick = exportSh;
+  }
+  async function saveProfiles(profiles, msg) {
+    try {
+      const r = await fetch(base, { method: 'PUT', headers: { 'content-type': 'application/json', ...hdr() }, body: JSON.stringify({ profiles }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `Erreur ${r.status}`);
+      note.profiles = d.note.profiles;
+      note.version = d.note.version;
+      setStatus(msg, 'ok');
+    } catch (err) { setStatus(`profil non enregistré : ${err.message}`, 'bad'); }
+  }
+  const currentText = () => (canEdit && $id('nText') ? $id('nText').value : note.text);
+
+  // export .sh : les commandes (blocs ``` et lignes « $ ») avec les variables en tête, le reste en commentaires
+  function codeLinesOf(text) {
+    const out = [];
+    let inCode = false;
+    for (const l of String(text).split('\n')) {
+      if (isFence(l)) { inCode = !inCode; continue; }
+      if (inCode) out.push(l);
+      else if (isCmd(l)) out.push(l.replace(/^\s*\$ /, ''));
+    }
+    return out;
+  }
+  const shQuote = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
+  function exportSh() {
+    const text = currentText();
+    const names = varsIn(text);
+    const title = (canEdit && $id('nTitle') ? $id('nTitle').value : note.title) || 'Procédure';
+    const out = ['#!/usr/bin/env bash', `# ${title.replace(/\n/g, ' ')}`, `# Exporté de Partage le ${new Date().toLocaleString('fr-FR')}${profile ? `, profil « ${profile} »` : ''}`, 'set -euo pipefail', ''];
+    if (names.length) {
+      out.push('# Variables');
+      for (const k of names) out.push(`${k}=${shQuote(vals[k] || '')}${vals[k] ? '' : '  # à remplir'}`);
+      out.push('');
+    }
+    let inCode = false;
+    for (const l of text.split('\n')) {
+      if (isFence(l)) { inCode = !inCode; continue; }
+      const sub = (s) => s.replace(VAR_RE, (_, k) => `\${${k}}`);
+      if (inCode) out.push(sub(l));
+      else if (isCmd(l)) out.push(sub(l.replace(/^\s*\$ /, '')));
+      else if (l.trim() && !new RegExp(`^\\s*${IMG_TOKEN.source}\\s*$`).test(l)) out.push(`# ${fill(l.replace(/^\s*[-*] \[[ xX]\] /, '- ').replace(IMG_TOKEN, '[image]')).trim()}`);
+      else if (!l.trim()) out.push('');
+    }
+    const blob = new Blob([`${out.join('\n').replace(/\n{3,}/g, '\n\n')}\n`], { type: 'text/x-shellscript' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${safeName()}.sh`;
+    document.body.append(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
   // PDF : mise en page d'impression (titre, texte, images), puis « Enregistrer en PDF » dans la fenêtre du système
@@ -159,11 +321,17 @@ if (root) {
         <a class="btn outline sm" id="nDl" download="${escH(safeName())}.txt" href="${base}/raw">Télécharger .txt</a>
         <button class="btn outline sm" id="nPdf">Télécharger en PDF</button>
       </div>
+      ${varsPanel(note.text)}
       <article class="n-view" id="nView">${renderBody(note.text) || '<span class="muted">Note vide.</span>'}</article>
       <p class="n-foot">Seule la personne qui a créé cette note peut la modifier.</p>`;
     $id('nCopy').onclick = async (e) => flash(e.target, (await copyText(note.text)) ? 'Copié ✓' : 'Échec');
     $id('nLink').onclick = async (e) => flash(e.target, (await copyText(readLink)) ? 'Lien copié ✓' : 'Échec');
     $id('nPdf').onclick = printNote;
+    bindBody($id('nView'));
+    bindVars((full) => {
+      if (full) { renderView(); return; }
+      $id('nView').innerHTML = renderBody(note.text);
+    });
   }
 
   function renderEdit() {
@@ -179,11 +347,14 @@ if (root) {
       </div>
       <div class="n-tools">
         <button class="btn outline sm" id="nAddImg" type="button">Ajouter une image</button>
+        <button class="btn outline sm" id="nPrev" type="button" aria-pressed="false">Aperçu</button>
         <span class="n-hint-inline">ou collez une capture (Ctrl+V) ou glissez une image dans le texte</span>
         <input type="file" id="nImgIn" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
       </div>
       <textarea class="n-edit" id="nText" placeholder="Écrivez ici… Tout est enregistré automatiquement et visible en direct par les personnes qui ont le lien." aria-label="Texte de la note">${escH(note.text)}</textarea>
+      <div class="n-preview" id="nPreview" hidden></div>
       <div class="n-imgs" id="nImgs" hidden></div>
+      <p class="n-help">Procédure : écrivez <code>{{nom}}</code> pour une variable, <code>- [ ] étape</code> pour une case à cocher, une ligne <code>$ commande</code> ou un bloc entre <code>\`\`\`</code> pour des commandes à copier.</p>
       <section class="n-share">
         <div class="n-share-main">
           <div class="n-row"><span class="n-lbl">Lien de lecture</span><code id="nRead">${escH(readLink)}</code><button class="btn primary sm" id="nCopyRead">Copier</button></div>
@@ -224,6 +395,24 @@ if (root) {
     $id('nImgIn').onchange = (e) => { if (e.target.files.length) addImages(e.target.files); e.target.value = ''; };
     $id('nPdf').onclick = printNote;
     renderThumbs();
+    // aperçu : la note telle que la verront les lecteurs, avec variables et commandes
+    const prev = $id('nPreview');
+    bindBody(prev);
+    const drawPreview = (full) => {
+      if (full !== false) {
+        prev.innerHTML = `${varsPanel(ta.value)}<article class="n-view" id="nPrevBody"></article>`;
+        bindVars(drawPreview);
+      }
+      $id('nPrevBody').innerHTML = renderBody(ta.value) || '<span class="muted">Note vide.</span>';
+    };
+    $id('nPrev').onclick = () => {
+      const on = prev.hidden;
+      prev.hidden = !on;
+      ta.hidden = on;
+      $id('nPrev').setAttribute('aria-pressed', String(on));
+      $id('nPrev').textContent = on ? 'Modifier le texte' : 'Aperçu';
+      if (on) drawPreview(true); else grow();
+    };
     $id('nTitle').addEventListener('input', touch);
     $id('nCopyRead').onclick = async (e) => flash(e.target, (await copyText(readLink)) ? 'Copié ✓' : 'Échec');
     $id('nCopyEdit').onclick = async (e) => flash(e.target, (await copyText(`${readLink}#k=${key}`)) ? 'Copié ✓' : 'Échec');

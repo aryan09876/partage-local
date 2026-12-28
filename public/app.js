@@ -1180,6 +1180,8 @@ function connect() {
         renderClips();
         break;
       case 'clip-del': clipsList = clipsList.filter((c) => c.id !== ev.id); revealed.delete(ev.id); renderClips(); break;
+      case 'clip-copied': { const c = clipsList.find((x) => x.id === ev.id); if (c) { c.copies = ev.copies; renderClips(); } break; }
+      case 'devices': if (section === 'settings' && rubric === 'security') loadSecurity(); break;
       case 'note': if (myNotes[ev.code]) { if (ev.deleted) { delete myNotes[ev.code]; nkeys.del(ev.code); renderNotes(); } else refreshNote(ev.code); } break;
       case 'presence': renderPresence(ev.users, ev.count); break;
       case 'stats': renderStats(ev.stats); break;
@@ -1479,6 +1481,7 @@ const RUBRICS = { general: 'Général', security: 'Sécurité', share: 'Partage'
 let rubric = 'general';
 function setRubric(r) {
   rubric = RUBRICS[r] ? r : 'general';
+  if (rubric === 'security') loadSecurity();
   $('#rubricLabel').textContent = RUBRICS[rubric];
   for (const b of $('#rubricMenu').children) b.setAttribute('aria-checked', String(b.dataset.rub === rubric));
   for (const p of document.querySelectorAll('[data-rub-panel]')) p.hidden = p.dataset.rubPanel !== rubric;
@@ -1579,6 +1582,71 @@ $('#pwForm').addEventListener('submit', async (e) => {
     $('#pwErr').hidden = false;
     checkPwForm();
   }
+});
+
+// appareils connectés et clés d'accès
+async function loadSecurity() {
+  try {
+    const [d, k] = await Promise.all([api('GET', '/api/devices'), api('GET', '/api/keys')]);
+    renderDevices(d.devices);
+    renderKeys(k.keys);
+  } catch (err) { toast(err.message, 'err'); }
+}
+function seenText(d) { return d.online ? 'en ligne' : `vu ${fmtDate(d.seen)}`; }
+function renderDevices(list) {
+  $('#devTable').innerHTML = list.map((d) => `<li data-id="${esc(d.id)}"><span class="dot${d.online ? '' : ' off'}"></span>
+    <span class="dl-body"><strong>${esc(d.name)}${d.me ? ' <span class="tagb">cet appareil</span>' : ''}</strong>
+    <span class="muted-txt">${esc(d.device)}, ${esc(d.ip)}, ${seenText(d)}, connecté ${fmtDate(d.created)}</span></span>
+    ${d.me ? '' : '<button class="btn outline sm" data-dev="kick">Déconnecter</button>'}</li>`).join('');
+  const others = list.filter((d) => !d.me).length;
+  $('#devKickAll').hidden = others === 0;
+  $('#devSub').textContent = `${list.length} appareil${list.length > 1 ? 's' : ''} avec une session ouverte, ${list.filter((d) => d.online).length} en ligne maintenant.`;
+}
+$('#devTable').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-dev]');
+  if (!b) return;
+  const li = b.closest('li');
+  const name = li.querySelector('strong').textContent;
+  const ok = await ask({ title: `Déconnecter ${name} ?`, text: 'Cet appareil devra saisir le mot de passe pour revenir.', ok: 'Déconnecter', danger: true });
+  if (!ok) return;
+  try { await api('DELETE', `/api/devices/${li.dataset.id}`); toast(`${name} déconnecté`, 'ok'); loadSecurity(); } catch (err) { toast(err.message, 'err'); }
+});
+$('#devKickAll').addEventListener('click', async () => {
+  const ok = await ask({ title: 'Déconnecter tous les autres appareils ?', text: 'Seul cet appareil restera connecté. Les autres devront saisir le mot de passe.', ok: 'Déconnecter', danger: true });
+  if (!ok) return;
+  try { const r = await api('DELETE', '/api/devices'); toast(`${r.count} appareil${r.count > 1 ? 's' : ''} déconnecté${r.count > 1 ? 's' : ''}`, 'ok'); loadSecurity(); } catch (err) { toast(err.message, 'err'); }
+});
+function renderKeys(list) {
+  $('#keyList').innerHTML = list.map((k) => `<li data-id="${esc(k.id)}"><span class="dl-ic">${I.lock}</span>
+    <span class="dl-body"><strong>${esc(k.name)} <span class="tagb out">${esc(k.scopeLabel)}</span></strong>
+    <span class="muted-txt">pk_${esc(k.id)}_…, créée ${fmtDate(k.created)} par ${esc(k.by || '?')}, ${k.last ? `utilisée ${fmtDate(k.last)}` : 'jamais utilisée'}, ${k.exp ? (k.exp < Date.now() ? 'expirée' : `expire le ${new Date(k.exp).toLocaleDateString('fr-FR')}`) : 'sans expiration'}</span></span>
+    <button class="btn outline sm danger-txt" data-key="del">Révoquer</button></li>`).join('');
+  $('#keyEmpty').hidden = list.length > 0;
+}
+$('#keyForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api('POST', '/api/keys', { name: $('#keyName').value, scope: $('#keyScope').value, days: Number($('#keyDays').value) });
+    $('#keySecret').value = r.secret;
+    $('#keyHow').textContent = `Exemple : curl -H "Authorization: Bearer ${r.secret.slice(0, 12)}…" ${location.origin}/api/clips${r.key.scope === 'clip' ? ' -d \'{"text":"Bonjour"}\' -H "content-type: application/json"' : ''}`;
+    $('#keyNew').hidden = false;
+    $('#keyName').value = '';
+    loadSecurity();
+  } catch (err) { toast(err.message, 'err'); }
+});
+$('#keyCopy').addEventListener('click', async () => {
+  const ok = await copyText($('#keySecret').value);
+  $('#keyCopy').textContent = ok ? 'Copié ✓' : 'Échec';
+  setTimeout(() => { $('#keyCopy').textContent = 'Copier'; }, 1500);
+});
+$('#keyList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-key]');
+  if (!b) return;
+  const li = b.closest('li');
+  const name = li.querySelector('strong').firstChild.textContent.trim();
+  const ok = await ask({ title: `Révoquer la clé « ${name} » ?`, text: 'Les scripts qui l\'utilisent ne fonctionneront plus. Cette action est définitive.', ok: 'Révoquer', danger: true });
+  if (!ok) return;
+  try { await api('DELETE', `/api/keys/${li.dataset.id}`); toast('Clé révoquée', 'ok'); $('#keyNew').hidden = true; loadSecurity(); } catch (err) { toast(err.message, 'err'); }
 });
 
 // ---------- stockage : ce qui prend de la place ----------
@@ -1881,7 +1949,7 @@ function renderNotes() {
     const imgs = (n.text.match(/!\[[^\]\n]{0,120}\]\(img:[A-Za-z0-9_-]{8,40}\.(?:png|jpg|gif|webp)\)/g) || []).length;
     const preview = n.text.replace(/!\[[^\]\n]{0,120}\]\(img:[^)\s]+\)/g, ' ').trim().replace(/\s+/g, ' ').slice(0, 160);
     return `<li class="citem nitem" data-code="${esc(n.code)}">
-      <div class="trow"><span class="tname">${esc(n.title || 'Note sans titre')}</span>${n.locked ? `<span class="tagb" title="Protégée par mot de passe">${I.lock}Mot de passe</span>` : ''}${tagLine(tagsOf(`n:${n.code}`))}</div>
+      <div class="trow"><span class="tname">${esc(n.title || 'Note sans titre')}</span>${/\{\{\s*[A-Za-z_]\w*\s*\}\}|^```/m.test(n.text) ? '<span class="tagb">Procédure</span>' : ''}${n.locked ? `<span class="tagb" title="Protégée par mot de passe">${I.lock}Mot de passe</span>` : ''}${tagLine(tagsOf(`n:${n.code}`))}</div>
       <div class="ctext nprev">${esc(preview) || '<span class="muted">Vide</span>'}</div>
       <div class="cmeta"><span><b class="lcode">${esc(n.code)}</b> · modifiée ${fmtDate(n.updatedAt)}${imgs ? ` · ${imgs} image${imgs > 1 ? 's' : ''}` : ''}</span>
         <span class="cbtns"><a class="btn outline sm" href="${esc(noteEditUrl(n.code))}" target="_blank" rel="noopener">${I.edit}<span>Modifier</span></a>
@@ -1940,11 +2008,13 @@ function renderClips() {
       c.secret ? `<span class="tagb">${I.lock}Secret${c.locked ? ', mot de passe' : ''}</span>` : '',
       c.until ? `<span class="until" data-until="${c.until}">${untilText(c)}</span>` : '',
     ].join('');
+    const copies = (c.copies || []).filter((x) => x.by !== c.by);
+    const copied = copies.length ? `<span class="copied" title="${esc(copies.map((x) => `${x.by}, ${tf.format(x.t)}`).join('\n'))}">${I.check}Copié par ${esc(copies.map((x) => x.by === myName() ? 'vous' : x.by).join(', '))}</span>` : '';
     const eyeBtn = c.secret ? `<button class="btn outline sm" data-c="reveal">${shown != null ? I.eyeOff : I.eye}<span>${shown != null ? 'Masquer' : 'Afficher'}</span></button>` : '';
     return `<li class="citem${c.fresh ? ' new' : ''}${long ? ' long' : ''}" data-id="${esc(c.id)}">
       <div class="ctext${shown == null ? ' masked' : mono ? ' mono' : ''}">${shown != null ? linkify(esc(body)) : esc(body)}</div>
       ${long ? '<button class="link cmore" data-c="more">Afficher tout</button>' : ''}
-      <div class="cmeta"><span><b>${esc(c.by)}</b><span>${fmtDate(c.t)}</span>${badges}</span>
+      <div class="cmeta"><span><b>${esc(c.by)}</b><span>${fmtDate(c.t)}</span>${badges}${copied}</span>
         <span class="cbtns">${eyeBtn}${c.secret ? '' : '<button class="btn outline sm" data-c="note" title="En faire une note partageable par lien">' + I.note + '<span>Note</span></button>'}<button class="btn outline sm" data-c="copy">${I.copy}<span>Copier</span></button>
         <button class="ib del" data-c="del" title="Supprimer" aria-label="Supprimer">${I.del}</button></span></div></li>`;
   }).join('');
@@ -2040,6 +2110,7 @@ $('#clist').addEventListener('click', async (e) => {
     const txt = await clipText(c);
     if (txt == null) return;
     const ok = await copyText(txt);
+    if (ok) api('POST', `/api/clips/${c.id}/copied`, {}).catch(() => {});
     const s = b.querySelector('span');
     s.textContent = ok ? 'Copié ✓' : 'Échec';
     b.classList.toggle('done', ok);

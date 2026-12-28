@@ -197,8 +197,25 @@
             <p class="err-txt" id="pwErr" role="alert" hidden></p>
             <div class="row-split"><span class="muted-txt">Les autres appareils devront se reconnecter.</span><button type="submit" class="btn primary" id="pwGo" disabled>Changer le mot de passe</button></div>
           </form>
-          <div class="card soon">
-            <div class="card-h"><h2>Clés d'accès et appareils connectés</h2><p>Prévu à l'étape 2 : clés pour un script ou un raccourci, et liste des appareils avec leur adresse IP.</p></div>
+          <div class="card">
+            <div class="card-h split"><span><h2>Appareils connectés</h2><p id="devSub">Chaque navigateur connecté, avec son adresse IP.</p></span><button class="btn outline" id="devKickAll" hidden>Déconnecter les autres</button></div>
+            <ul class="dev-list" id="devTable"></ul>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2>Clés d'accès</h2><p>Pour un script, une tâche planifiée ou un raccourci de téléphone, sans le mot de passe. Une clé ne peut jamais changer le mot de passe, gérer les clés ni déconnecter des appareils.</p></div>
+            <form class="key-form" id="keyForm">
+              <label class="field"><span class="label">Nom</span><input class="input" id="keyName" maxlength="60" placeholder="Ex. Raccourci iPhone" autocomplete="off" required></label>
+              <label class="field"><span class="label">Droits</span><select class="select" id="keyScope"><option value="clip">Presse-papiers seulement</option><option value="read">Lecture seule</option><option value="write">Lecture et envoi</option><option value="full">Accès complet</option></select></label>
+              <label class="field"><span class="label">Expire</span><select class="select" id="keyDays"><option value="30">Dans 30 jours</option><option value="90">Dans 90 jours</option><option value="365">Dans 1 an</option><option value="0">Jamais</option></select></label>
+              <button class="btn primary" type="submit">Créer la clé</button>
+            </form>
+            <div class="key-new" id="keyNew" hidden>
+              <strong>Copiez cette clé maintenant : elle ne sera plus affichée.</strong>
+              <div class="copyline"><input class="input mono" id="keySecret" readonly aria-label="Nouvelle clé"><button type="button" class="btn primary" id="keyCopy">Copier</button></div>
+              <span class="muted-txt" id="keyHow"></span>
+            </div>
+            <ul class="dev-list" id="keyList"></ul>
+            <p class="placeholder" id="keyEmpty">Aucune clé d'accès.</p>
           </div>
         </div>
 
@@ -218,7 +235,7 @@
 
         <div class="rub" data-rub-panel="storage" hidden>
           <div class="card">
-            <div class="card-h row"><span><h2>Serveur</h2><p id="stSub">—</p></span><button class="btn outline" id="storageOpen">Voir le détail</button></div>
+            <div class="card-h split"><span><h2>Serveur</h2><p id="stSub">—</p></span><button class="btn outline" id="storageOpen">Voir le détail</button></div>
             <span class="meter wide"><i id="stFill"></i></span>
           </div>
           <div class="card">
