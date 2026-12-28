@@ -37,6 +37,8 @@ function ago(t) {
   if (d < 86400) return `il y a ${Math.round(d / 3600)} h`;
   return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(t);
 }
+const IMG_TOKEN = /!\[([^\]\n]{0,120})\]\(img:([A-Za-z0-9_-]{8,40}\.(?:png|jpg|gif|webp))\)/g;
+const imgRefs = (text) => [...String(text).matchAll(IMG_TOKEN)].map((x) => ({ alt: x[1], file: x[2] }));
 const linkify = (h) => h.replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)"'»]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
 
 // ---------- déverrouillage d'un lien protégé ----------
@@ -80,6 +82,57 @@ if (root) {
   const readLink = `${root.dataset.public || location.origin}${base}`;
   const hdr = () => (key ? { 'x-note-key': key } : {});
 
+  const safeName = () => (note.title || 'note').replace(/[/\\:*?"<>|]/g, '_').slice(0, 100);
+  // texte affiché : liens cliquables, images à leur place
+  const renderBody = (text) => linkify(escH(text)).replace(new RegExp(`${IMG_TOKEN.source}\\n?`, 'g'), (_, alt, file) => `<img class="n-img" src="${base}/img/${file}" alt="${alt}" loading="lazy">`);
+
+  // PDF : mise en page d'impression (titre, texte, images), puis « Enregistrer en PDF » dans la fenêtre du système
+  async function printNote() {
+    const text = canEdit && $id('nText') ? $id('nText').value : note.text;
+    const title = canEdit && $id('nTitle') ? $id('nTitle').value : note.title;
+    document.querySelector('.n-print')?.remove();
+    const el = document.createElement('article');
+    el.className = 'n-print';
+    el.innerHTML = `<h1>${escH(title || 'Note sans titre')}</h1>
+      <p class="meta">Par ${escH(note.by)}, modifiée le ${new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeStyle: 'short' }).format(note.updatedAt)}</p>
+      <div class="body">${renderBody(text) || ''}</div>`;
+    for (const img of el.querySelectorAll('img')) img.loading = 'eager';
+    document.body.append(el);
+    await Promise.all([...el.querySelectorAll('img')].map((i) => (i.complete ? null : new Promise((r) => { i.onload = r; i.onerror = r; }))));
+    const before = document.title;
+    document.title = safeName(); // nom proposé pour le fichier PDF
+    window.print();
+    setTimeout(() => { document.title = before; el.remove(); }, 1000);
+  }
+
+  // images : collage, glisser-déposer ou bouton, insérées à l'endroit du curseur
+  async function addImages(files) {
+    const imgs = [...files].filter((f) => /^image\/(png|jpe?g|gif|webp)$/.test(f.type));
+    if (!imgs.length) { setStatus('format non pris en charge : PNG, JPEG, GIF ou WebP', 'bad'); return; }
+    const ta = $id('nText');
+    for (const [i, f] of imgs.entries()) {
+      setStatus(`envoi de l'image${imgs.length > 1 ? ` ${i + 1} sur ${imgs.length}` : ''}…`);
+      try {
+        const r = await fetch(`${base}/img`, { method: 'POST', headers: { 'content-type': f.type, ...hdr() }, body: f });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || `Erreur ${r.status}`);
+        const alt = (f.name && !/^image\.\w+$/i.test(f.name) ? f.name.replace(/\.\w+$/, '') : 'Image').replace(/[\]\n]/g, ' ').slice(0, 60);
+        const at = ta.selectionStart ?? ta.value.length;
+        const before = ta.value.slice(0, at);
+        const ins = `${before && !before.endsWith('\n') ? '\n' : ''}![${alt}](${d.ref})\n`;
+        ta.setRangeText(ins, at, ta.selectionEnd ?? at, 'end');
+        ta.dispatchEvent(new Event('input'));
+      } catch (err) { setStatus(`image non ajoutée : ${err.message}`, 'bad'); return; }
+    }
+  }
+  function renderThumbs() {
+    const box = $id('nImgs');
+    if (!box) return;
+    const refs = imgRefs($id('nText').value);
+    box.hidden = !refs.length;
+    box.innerHTML = refs.length ? `<span class="n-lbl">Images de la note</span><div class="n-thumbs">${refs.map((r) => `<a href="${base}/img/${r.file}" target="_blank" rel="noopener" title="${escH(r.alt)}"><img src="${base}/img/${r.file}" alt="${escH(r.alt)}" loading="lazy"></a>`).join('')}</div>` : '';
+  }
+
   const setStatus = (txt, cls = '') => { const el = $id('nStatus'); if (el) { el.textContent = txt; el.className = `n-status ${cls}`; } };
 
   function renderView() {
@@ -91,12 +144,14 @@ if (root) {
       <div class="n-bar">
         <button class="btn primary sm" id="nCopy">Copier le texte</button>
         <button class="btn outline sm" id="nLink">Copier le lien</button>
-        <a class="btn outline sm" id="nDl" download="${escH((note.title || 'note').replace(/[/\\:*?"<>|]/g, '_'))}.txt" href="${base}/raw">Télécharger</a>
+        <a class="btn outline sm" id="nDl" download="${escH(safeName())}.txt" href="${base}/raw">Télécharger .txt</a>
+        <button class="btn outline sm" id="nPdf">Télécharger en PDF</button>
       </div>
-      <article class="n-view" id="nView">${linkify(escH(note.text)) || '<span class="muted">Note vide.</span>'}</article>
+      <article class="n-view" id="nView">${renderBody(note.text) || '<span class="muted">Note vide.</span>'}</article>
       <p class="n-foot">Seule la personne qui a créé cette note peut la modifier.</p>`;
     $id('nCopy').onclick = async (e) => flash(e.target, (await copyText(note.text)) ? 'Copié ✓' : 'Échec');
     $id('nLink').onclick = async (e) => flash(e.target, (await copyText(readLink)) ? 'Lien copié ✓' : 'Échec');
+    $id('nPdf').onclick = printNote;
   }
 
   function renderEdit() {
@@ -110,7 +165,13 @@ if (root) {
         <button class="btn outline sm" id="nTheirs">Charger cette version</button>
         <button class="btn primary sm" id="nMine">Garder la mienne</button>
       </div>
+      <div class="n-tools">
+        <button class="btn outline sm" id="nAddImg" type="button">Ajouter une image</button>
+        <span class="n-hint-inline">ou collez une capture (Ctrl+V) ou glissez une image dans le texte</span>
+        <input type="file" id="nImgIn" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+      </div>
       <textarea class="n-edit" id="nText" placeholder="Écrivez ici… Tout est enregistré automatiquement et visible en direct par les personnes qui ont le lien." aria-label="Texte de la note">${escH(note.text)}</textarea>
+      <div class="n-imgs" id="nImgs" hidden></div>
       <section class="n-share">
         <div class="n-share-main">
           <div class="n-row"><span class="n-lbl">Lien de lecture</span><code id="nRead">${escH(readLink)}</code><button class="btn primary sm" id="nCopyRead">Copier</button></div>
@@ -124,13 +185,33 @@ if (root) {
         <div class="qr n-qr" id="nQr" title="QR code du lien de lecture"></div>
       </section>
       <div class="n-bar end">
-        <a class="btn outline sm" href="${base}/raw" download="${escH((note.title || 'note').replace(/[/\\:*?"<>|]/g, '_'))}.txt">Télécharger .txt</a>
+        <a class="btn outline sm" href="${base}/raw" download="${escH(safeName())}.txt">Télécharger .txt</a>
+        <button class="btn outline sm" id="nPdf">Télécharger en PDF</button>
         <button class="btn outline sm tint-red" id="nDel">Supprimer la note</button>
       </div>`;
     const ta = $id('nText');
     const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.max(320, ta.scrollHeight + 4)}px`; };
     grow();
-    ta.addEventListener('input', () => { grow(); touch(); });
+    ta.addEventListener('input', () => { grow(); touch(); renderThumbs(); });
+    ta.addEventListener('paste', (e) => {
+      const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+      if (!files.length) return;
+      e.preventDefault();
+      addImages(files);
+    });
+    ta.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.items || [])].some((i) => i.kind === 'file')) { e.preventDefault(); ta.classList.add('drop'); } });
+    ta.addEventListener('dragleave', () => ta.classList.remove('drop'));
+    ta.addEventListener('drop', (e) => {
+      ta.classList.remove('drop');
+      if (!e.dataTransfer?.files.length) return;
+      e.preventDefault();
+      ta.focus();
+      addImages(e.dataTransfer.files);
+    });
+    $id('nAddImg').onclick = () => $id('nImgIn').click();
+    $id('nImgIn').onchange = (e) => { if (e.target.files.length) addImages(e.target.files); e.target.value = ''; };
+    $id('nPdf').onclick = printNote;
+    renderThumbs();
     $id('nTitle').addEventListener('input', touch);
     $id('nCopyRead').onclick = async (e) => flash(e.target, (await copyText(readLink)) ? 'Copié ✓' : 'Échec');
     $id('nCopyEdit').onclick = async (e) => flash(e.target, (await copyText(`${readLink}#k=${key}`)) ? 'Copié ✓' : 'Échec');
@@ -247,6 +328,7 @@ if (root) {
       document.title = `${note.title || 'Note'} · Partage`;
       if (canEdit) renderEdit(); else renderView();
       listen();
+      if (/(^#|&)pdf\b/.test(location.hash)) { history.replaceState(null, '', location.pathname); setTimeout(printNote, 300); }
       setInterval(() => { const a = $id('nAgo'); if (a && note) a.textContent = ago(note.updatedAt); }, 30000);
     } catch (err) {
       root.innerHTML = `<h1>Note indisponible</h1><p class="lead">${escH(err.message)}</p>`;

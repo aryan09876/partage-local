@@ -1877,12 +1877,14 @@ function renderNotes() {
   const list = all.filter((n) => (!wt.length || wt.some((x) => tagsOf(`n:${n.code}`).includes(x)))
     && (!ws.length || ws.includes(n.locked ? 'locked' : 'open')));
   $('#nlist').innerHTML = list.map((n) => {
-    const preview = n.text.trim().replace(/\s+/g, ' ').slice(0, 160);
+    const imgs = (n.text.match(/!\[[^\]\n]{0,120}\]\(img:[A-Za-z0-9_-]{8,40}\.(?:png|jpg|gif|webp)\)/g) || []).length;
+    const preview = n.text.replace(/!\[[^\]\n]{0,120}\]\(img:[^)\s]+\)/g, ' ').trim().replace(/\s+/g, ' ').slice(0, 160);
     return `<li class="citem nitem" data-code="${esc(n.code)}">
       <div class="trow"><span class="tname">${esc(n.title || 'Note sans titre')}</span>${n.locked ? `<span class="tagb" title="Protégée par mot de passe">${I.lock}Mot de passe</span>` : ''}${tagLine(tagsOf(`n:${n.code}`))}</div>
       <div class="ctext nprev">${esc(preview) || '<span class="muted">Vide</span>'}</div>
-      <div class="cmeta"><span><b class="lcode">${esc(n.code)}</b> · modifiée ${fmtDate(n.updatedAt)} · ${n.text.length.toLocaleString('fr-FR')} car.</span>
+      <div class="cmeta"><span><b class="lcode">${esc(n.code)}</b> · modifiée ${fmtDate(n.updatedAt)}${imgs ? ` · ${imgs} image${imgs > 1 ? 's' : ''}` : ''}</span>
         <span class="cbtns"><a class="btn outline sm" href="${esc(noteEditUrl(n.code))}" target="_blank" rel="noopener">${I.edit}<span>Modifier</span></a>
+        <a class="btn outline sm" href="/${esc(n.code)}#pdf" target="_blank" rel="noopener" title="Télécharger la note en PDF">${I.dl}<span>PDF</span></a>
         <button class="btn outline sm" data-n="copy">${I.copy}<span>Lien</span></button>
         <button class="btn outline sm" data-n="tags">${I.tag}<span>Étiquettes</span></button>
         <button class="ib del" data-n="del" title="Supprimer" aria-label="Supprimer">${I.del}</button></span></div></li>`;

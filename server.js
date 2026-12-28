@@ -954,17 +954,80 @@ async function handleNoteCreate(req, res, url) {
   log(n.by, 'note', `a créé la note /${n.code}${n.pw ? ' (protégée par mot de passe)' : ''}`);
   sendJson(res, 200, { note: pubNote(n), key });
 }
+// ---------- images collées dans une note ----------
+// Rangées hors du dossier partagé, une par fichier, et servies avec les mêmes droits de lecture que la note.
+const NOTE_IMG_DIR = path.join(DATA_DIR, 'note-img');
+const IMG_MIME = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+const MAX_NOTE_IMG = 15 << 20;
+const MAX_NOTE_IMGS = 300;
+const NOTE_IMG_FILE = /^[A-Za-z0-9_-]{8,40}\.(png|jpg|gif|webp)$/;
+const noteImgDir = (n) => path.join(NOTE_IMG_DIR, String(n.id || n.code).replace(/[^A-Za-z0-9_-]/g, ''));
+function sniffImg(b) {
+  if (b.length > 8 && b[0] === 0x89 && b.toString('latin1', 1, 4) === 'PNG') return 'png';
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.length > 6 && b.toString('latin1', 0, 4) === 'GIF8') return 'gif';
+  if (b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+async function handleNoteImgUpload(req, res, n) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > MAX_NOTE_IMG) throw new HttpError(413, 'Image trop lourde (15 Mo maximum)');
+    chunks.push(c);
+  }
+  const buf = Buffer.concat(chunks);
+  const ext = sniffImg(buf); // le type annoncé par le navigateur n'est pas cru : seul le contenu compte
+  if (!ext) throw new HttpError(415, 'Format non pris en charge : PNG, JPEG, GIF ou WebP');
+  const dir = noteImgDir(n);
+  await fsp.mkdir(dir, { recursive: true });
+  if ((await fsp.readdir(dir)).length >= MAX_NOTE_IMGS) throw new HttpError(507, `Trop d'images dans cette note (${MAX_NOTE_IMGS} maximum)`);
+  const file = `${crypto.randomBytes(12).toString('base64url')}.${ext}`;
+  await fsp.writeFile(path.join(dir, file), buf);
+  sendJson(res, 200, { file, ref: `img:${file}`, size: buf.length });
+}
+async function serveNoteImg(req, res, n, file) {
+  if (!NOTE_IMG_FILE.test(file)) throw new HttpError(404, 'Image introuvable');
+  const f = path.join(noteImgDir(n), file);
+  let st;
+  try { st = await fsp.stat(f); } catch { throw new HttpError(404, 'Image introuvable'); }
+  res.writeHead(200, {
+    'content-type': IMG_MIME[file.split('.').pop()], 'content-length': st.size, 'content-disposition': 'inline',
+    'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff',
+  });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(f).pipe(res);
+}
+// retire les images qui ne sont plus dans le texte (après un délai, pour laisser le temps d'annuler)
+async function pruneNoteImgs(n) {
+  const dir = noteImgDir(n);
+  let files;
+  try { files = await fsp.readdir(dir); } catch { return; }
+  const used = new Set([...n.text.matchAll(/\(img:([A-Za-z0-9_-]{8,40}\.(?:png|jpg|gif|webp))\)/g)].map((x) => x[1]));
+  const old = Date.now() - 3600e3;
+  for (const f of files) {
+    if (used.has(f)) continue;
+    try { if ((await fsp.stat(path.join(dir, f))).mtimeMs < old) await fsp.rm(path.join(dir, f), { force: true }); } catch { /* déjà parti */ }
+  }
+}
+
 async function handleNotePublic(req, res, url, n, action, base) {
   const m = req.method;
   const key = req.headers['x-note-key'];
   const owner = noteKeyOk(n, key);
   if (action === 'unlock' && m === 'POST') return handleUnlock(req, res, n);
+  if (action === 'img' && m === 'POST') {
+    if (!owner) { await new Promise((r) => setTimeout(r, 300)); throw new HttpError(403, 'Seule la personne qui a créé cette note peut y ajouter des images'); }
+    return handleNoteImgUpload(req, res, n);
+  }
   // modification / suppression : uniquement avec la clé d'édition du créateur
   if (!action && (m === 'PUT' || m === 'DELETE')) {
     if (!owner) { await new Promise((r) => setTimeout(r, 300)); throw new HttpError(403, 'Seule la personne qui a créé cette note peut la modifier'); }
     if (m === 'DELETE') {
       notes.data = notes.data.filter((x) => x !== n);
       noteChanged(n, true);
+      fsp.rm(noteImgDir(n), { recursive: true, force: true }).catch(() => {});
       log(n.by, 'note', `a supprimé la note /${n.code}`);
       return sendJson(res, 200, { ok: true });
     }
@@ -980,6 +1043,7 @@ async function handleNotePublic(req, res, url, n, action, base) {
     n.version++;
     n.updatedAt = Date.now();
     noteChanged(n);
+    if (b.text != null) pruneNoteImgs(n).catch(() => {});
     return sendJson(res, 200, { note: pubNote(n) });
   }
   if (m !== 'GET' && m !== 'HEAD') throw new HttpError(405, 'Méthode non permise');
@@ -994,6 +1058,7 @@ async function handleNotePublic(req, res, url, n, action, base) {
   }
   if (!unlocked) throw new HttpError(401, 'Mot de passe requis');
   if (action === 'data') return sendJson(res, 200, { note: pubNote(n), canEdit: owner });
+  if (action && action.startsWith('img/')) return serveNoteImg(req, res, n, action.slice(4));
   if (action === 'raw') {
     const body = Buffer.from(n.text, 'utf8');
     res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': body.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
@@ -1500,7 +1565,7 @@ async function route(req, res) {
     return handleSharePublic(req, res, url, s, act, Number(sm[3]), `/s/${s.id}`);
   }
   // liens courts /AB3K (fichiers ou note), insensibles à la casse
-  const cm = /^\/([A-Za-z0-9]{4,12})(?:\/(dl|data|events|raw|unlock|f\/(\d{1,4})))?\/?$/.exec(p);
+  const cm = /^\/([A-Za-z0-9]{4,12})(?:\/(dl|data|events|raw|unlock|img|f\/(\d{1,4})|img\/[A-Za-z0-9_-]{8,40}\.(?:png|jpg|gif|webp)))?\/?$/.exec(p);
   if (cm && CODE_RE.test(cm[1].toUpperCase())) {
     const code = cm[1].toUpperCase();
     const ip = ipOf(req);
@@ -1510,6 +1575,7 @@ async function route(req, res) {
     if (cm[1] !== code && !cm[2]) { res.writeHead(301, { location: `/${code}` }); return res.end(); }
     const act = cm[2] ? (cm[2].startsWith('f/') ? 'f' : cm[2]) : null;
     if (obj.keyHash) return handleNotePublic(req, res, url, obj, act, `/${code}`);
+    if (act === 'img' || act?.startsWith('img/')) throw new HttpError(404, 'Introuvable');
     if (!['dl', 'f', 'unlock', null].includes(act)) throw new HttpError(404, 'Introuvable');
     if (act === 'unlock' ? m !== 'POST' : m !== 'GET' && m !== 'HEAD') throw new HttpError(405, 'Méthode non permise');
     return handleSharePublic(req, res, url, obj, act, Number(cm[3]), `/${code}`);

@@ -208,6 +208,23 @@ test('presse-papiers partagé', async () => {
   assert.equal((await req(`/api/clips/${r.json.clip.id}`, { method: 'DELETE' })).status, 200);
 });
 
+test('notes : image collée, servie avec la note, refusée sans la clé ou si ce n\'est pas une image', async () => {
+  const c = await req('/api/notes', { method: 'POST', body: { title: 'Avec image', text: '' } });
+  const { note, key } = c.json;
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 7)]);
+  assert.equal((await req(`/${note.code}/img`, { method: 'POST', body: png, auth: false })).status, 403);
+  assert.equal((await req(`/${note.code}/img`, { method: 'POST', body: Buffer.from('<svg onload=alert(1)>'), headers: { 'x-note-key': key }, auth: false })).status, 415);
+  const up = await req(`/${note.code}/img`, { method: 'POST', body: png, headers: { 'x-note-key': key, 'content-type': 'image/png' }, auth: false });
+  assert.equal(up.status, 200, up.text);
+  assert.match(up.json.ref, /^img:[A-Za-z0-9_-]+\.png$/);
+  const img = await req(`/${note.code}/img/${up.json.file}`, { raw: true, auth: false });
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal((await req(`/${note.code}/img/inexistant123.png`, { auth: false })).status, 404);
+  await req(`/${note.code}`, { method: 'DELETE', headers: { 'x-note-key': key }, auth: false });
+});
+
+
 test('anti-énumération : trop de codes inexistants → blocage temporaire', async () => {
   let last = 0;
   const A = 'ABCDEFGHJKMNPQRSTUVWXYZ';
