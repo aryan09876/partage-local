@@ -1745,7 +1745,8 @@ function driveWebStart() {
   webStates.set(state, now + 15 * 60e3);
   const q = new URLSearchParams({
     client_id: drive.data.clientId, redirect_uri: driveRedirect(), response_type: 'code', scope: DRIVE_SCOPE,
-    access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state,
+    // select_account : Google demande toujours quel compte utiliser (le Drive peut être celui d'un autre compte que le projet)
+    access_type: 'offline', prompt: 'select_account consent', include_granted_scopes: 'true', state,
   });
   return { ...pubDrive(), authUrl: `${GOOGLE_AUTH_PAGE}?${q}`, redirectUri: driveRedirect() };
 }

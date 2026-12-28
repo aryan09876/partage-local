@@ -144,6 +144,7 @@ test('Drive : client « Application Web » : redirection vers Google puis retour
   assert.ok(c.authUrl, 'adresse de la page Google');
   const au = new URL(c.authUrl);
   assert.equal(au.searchParams.get('access_type'), 'offline');
+  assert.match(au.searchParams.get('prompt'), /select_account/, 'choix du compte Google à chaque connexion');
   assert.ok(au.searchParams.get('redirect_uri').endsWith('/api/drive/callback'));
   const state = au.searchParams.get('state');
   const bad = await fetch(`${base}/api/drive/callback?state=faux&code=bon-code`, { headers: { cookie }, redirect: 'manual' });
