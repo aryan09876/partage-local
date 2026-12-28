@@ -11,7 +11,7 @@ import net from 'node:net';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PW = 'mot-de-passe-test';
 let dir; let child; let base; let cookie = ''; let google;
-const fake = { approved: false, folders: [], uploads: {}, files: [], polls: 0, aboutOff: false };
+const fake = { approved: false, folders: [], uploads: {}, files: [], polls: 0, aboutOff: false, slow: 0, killed: 0 };
 const idToken = (email) => `x.${Buffer.from(JSON.stringify({ email })).toString('base64url')}.y`;
 const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => res(p)); }); });
 const body = (r) => new Promise((res) => { const c = []; r.on('data', (x) => c.push(x)); r.on('end', () => res(Buffer.concat(c))); });
@@ -50,6 +50,8 @@ before(async () => {
       fake.uploads[id] = { meta: m, size: Number(rq.headers['x-upload-content-length']), got: 0 };
       return send(200, {}, { location: `http://127.0.0.1:${google.address().port}/session/${id}` });
     }
+    if (u.pathname.startsWith('/session/') && rq.method === 'DELETE') { fake.killed++; rs.writeHead(499); return rs.end(); }
+    if (u.pathname.startsWith('/session/') && rq.method === 'PUT' && fake.slow) await new Promise((r) => setTimeout(r, fake.slow));
     if (u.pathname.startsWith('/session/') && rq.method === 'PUT') {
       const up = fake.uploads[u.pathname.split('/').pop()];
       up.got += b.length;
@@ -179,4 +181,21 @@ test('Drive : API désactivée dans le projet : l\'erreur et le compte restent v
   s = (await req('/api/drive?refresh=1')).json;
   assert.equal(s.problem, null);
   assert.ok(s.quota?.limit > 0, 'espace du Drive lu une fois l\'API activée');
+});
+
+test('Drive : un fichier supprimé pendant son envoi n\'est pas gardé à moitié, et rien n\'est supprimé sur le Drive', async () => {
+  mkdirSync(path.join(dir, 'storage', 'a-supprimer'), { recursive: true });
+  writeFileSync(path.join(dir, 'storage', 'a-supprimer', 'gros.bin'), Buffer.alloc(40 << 20, 1));
+  writeFileSync(path.join(dir, 'storage', 'a-supprimer', 'petit.txt'), 'x');
+  await req('/api/drive/jobs', { method: 'DELETE' });
+  const before = fake.files.length;
+  fake.slow = 700;
+  await req('/api/drive/send', { method: 'POST', json: { paths: ['a-supprimer'] } });
+  await until(async () => (await req('/api/drive')).json.jobs.some((j) => j.state === 'sending'));
+  assert.equal((await req('/api/delete', { method: 'POST', json: { paths: ['a-supprimer'] } })).status, 200);
+  const jobs = await until(async () => { const j = (await req('/api/drive')).json.jobs; return j.every((x) => x.state !== 'queued' && x.state !== 'sending') && j; }, 20000);
+  fake.slow = 0;
+  assert.deepEqual(jobs.map((j) => j.state), ['cancelled', 'cancelled']);
+  assert.equal(fake.files.length, before, 'aucun fichier créé sur le Drive');
+  assert.equal(fake.killed, 1, 'la session d\'envoi est abandonnée chez Google');
 });

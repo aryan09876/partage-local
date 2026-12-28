@@ -460,6 +460,7 @@ async function handleMkdir(req, res, url) {
 }
 
 async function removeItems(rels) {
+  driveForget(rels.filter(Boolean));
   const done = [];
   for (const rel of rels) {
     if (!rel) continue;
@@ -1653,6 +1654,16 @@ function driveQueue(rels, why) {
   driveRun();
 }
 let driveBusy = false;
+// supprimé sur le serveur avant ou pendant son envoi vers le Drive : l'envoi est annulé.
+// Partage ne supprime jamais rien sur le Drive : les copies déjà envoyées y restent.
+function driveForget(rels) {
+  let n = 0;
+  for (const j of driveJobs.values()) {
+    if (!rels.some((r) => j.rel === r || j.rel.startsWith(`${r}/`))) continue;
+    if (j.state === 'queued') { j.state = 'cancelled'; j.error = 'supprimé du serveur avant l\'envoi'; n++; } else if (j.state === 'sending') { j.cancel = true; n++; }
+  }
+  if (n) driveChanged();
+}
 async function driveRun() {
   if (driveBusy) return;
   driveBusy = true;
@@ -1667,8 +1678,8 @@ async function driveRun() {
         job.state = 'done';
         log('Google Drive', 'upload', `a reçu ${job.rel} (${fmtSize(job.size)})${job.why ? `, ${job.why}` : ''}`);
       } catch (e) {
-        job.state = 'error';
-        job.error = e.message;
+        job.state = job.cancel ? 'cancelled' : 'error';
+        job.error = job.cancel ? 'supprimé du serveur pendant l\'envoi, rien n\'est resté sur le Drive' : e.message;
       }
       driveChanged();
     }
@@ -1704,6 +1715,10 @@ async function driveUpload(job, again = true) {
     let off = 0;
     let last = 0;
     while (off < st.size) {
+      if (job.cancel) { // envoi interrompu : Google oublie la session, aucun fichier partiel n'est créé
+        await gfetch(loc, { method: 'DELETE' }).catch(() => {});
+        throw new Error('annulé');
+      }
       const len = Math.min(DRIVE_CHUNK, st.size - off);
       const buf = Buffer.alloc(len);
       await fh.read(buf, 0, len, off);
@@ -1849,7 +1864,7 @@ async function handleDrive(req, res, url, sub) {
     return sendJson(res, 200, { ok: true, count: files.length });
   }
   if (m === 'DELETE' && sub === 'jobs') {
-    for (const [id, j] of driveJobs) if (j.state === 'done' || j.state === 'error') driveJobs.delete(id);
+    for (const [id, j] of driveJobs) if (j.state === 'done' || j.state === 'error' || j.state === 'cancelled') driveJobs.delete(id);
     driveChanged();
     return sendJson(res, 200, pubDrive());
   }

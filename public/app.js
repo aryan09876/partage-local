@@ -440,7 +440,7 @@ async function deleteItems(rels) {
   const name = rels[0].split('/').pop();
   const ok = await ask({
     title: one ? `Supprimer « ${name} » ?` : `Supprimer ${rels.length} éléments ?`,
-    text: 'La suppression est définitive. Les liens publics vers ces éléments seront aussi désactivés.',
+    text: `La suppression est définitive sur le serveur. Les liens publics vers ces éléments seront aussi désactivés.${driveState?.connected ? ' Les copies déjà envoyées sur Google Drive sont conservées : Partage ne supprime jamais rien sur le Drive.' : ''}`,
     ok: 'Supprimer', danger: true,
   });
   if (!ok) return;
@@ -1709,7 +1709,7 @@ function renderDrive(d) {
   $('#drvAuto').setAttribute('aria-checked', String(!!d.auto));
   const jobs = d.jobs || [];
   $('#drvJobs').hidden = !jobs.length;
-  const LBL = { queued: 'en attente', sending: 'envoi', done: 'envoyé', error: 'échec' };
+  const LBL = { queued: 'en attente', sending: 'envoi', done: 'envoyé', error: 'échec', cancelled: 'annulé' };
   $('#drvJobList').innerHTML = jobs.slice().reverse().map((j) => `<li><span class="dot${j.state === 'error' ? ' err' : j.state === 'done' ? '' : ' off'}"></span>
     <span class="dl-body"><strong>${esc(j.rel)}</strong><span class="muted-txt">${LBL[j.state]}${j.state === 'sending' && j.size ? `, ${Math.floor((j.sent / j.size) * 100)} % de ${fmtSize(j.size)}` : j.size ? `, ${fmtSize(j.size)}` : ''}${j.error ? ` : ${esc(j.error)}` : ''}</span></span></li>`).join('');
   // fin d'un lot d'envois : un seul message
@@ -1835,7 +1835,7 @@ $('#stdList').addEventListener('click', async (e) => {
     return;
   }
   if (b.dataset.st === 'del') {
-    const ok = await ask({ title: `Supprimer « ${f.path.split('/').pop()} » ?`, text: `${fmtSize(f.size)} seront libérés. Cette suppression est définitive.`, ok: 'Supprimer', danger: true });
+    const ok = await ask({ title: `Supprimer « ${f.path.split('/').pop()} » ?`, text: `${fmtSize(f.size)} seront libérés. Cette suppression est définitive sur le serveur.${driveState?.connected ? ' Une copie déjà envoyée sur Google Drive y reste.' : ''}`, ok: 'Supprimer', danger: true });
     if (!ok) return;
     try {
       await api('POST', '/api/delete', { paths: [f.path] });
