@@ -118,6 +118,18 @@ test('Drive : connexion par code, puis envoi d\'un dossier par morceaux', async 
 
 test('Drive : une clé d\'accès ne peut pas y toucher ; déconnexion', async () => {
   const k = (await req('/api/keys', { method: 'POST', json: { name: 'Script', scope: 'full' } })).json.secret;
+  // un flux ouvert avec une clé ne reçoit jamais l'état de Drive (ni le code de connexion)
+  const es = await fetch(`${base}/api/events`, { headers: { authorization: `Bearer ${k}` } });
+  const rd = es.body.getReader();
+  await req('/api/drive/connect', { method: 'POST', json: {} });
+  let seen = '';
+  const t0 = Date.now();
+  while (Date.now() - t0 < 1500) {
+    const r = await Promise.race([rd.read(), new Promise((res) => setTimeout(() => res({ value: null }), 300))]);
+    if (r.value) seen += Buffer.from(r.value).toString();
+  }
+  rd.cancel();
+  assert.ok(!seen.includes('ABCD-EFGH') && !seen.includes('"type":"drive"'), 'le code de connexion ne part pas vers une clé');
   assert.equal((await fetch(`${base}/api/drive`, { headers: { authorization: `Bearer ${k}` } })).status, 403);
   const d = await req('/api/drive', { method: 'DELETE' });
   assert.equal(d.json.connected, false);

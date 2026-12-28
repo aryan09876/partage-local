@@ -1551,7 +1551,12 @@ function pubDrive() {
     jobs: [...driveJobs.values()].slice(-30),
   };
 }
-const driveChanged = () => broadcast({ type: 'drive', drive: pubDrive() });
+// l'état de Drive (dont le code de connexion en attente) ne va qu'aux navigateurs connectés par mot de passe :
+// jamais aux flux ouverts avec une clé d'accès, qui pourraient sinon relier leur propre compte Google
+const driveChanged = () => {
+  const s = `data: ${JSON.stringify({ type: 'drive', drive: pubDrive() })}\n\n`;
+  for (const c of clients) if (!c.keyId) c.res.write(s);
+};
 async function gpost(url, form) {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) });
   const j = await r.json().catch(() => ({}));
