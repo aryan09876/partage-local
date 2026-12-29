@@ -1,6 +1,6 @@
 {
   "name": "partage-local",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Partage de fichiers en réseau local, rapide et sans dépendance : envoi sans limite de taille, liens courts, notes partagées, temps réel.",
   "license": "MIT",
   "main": "server.js",

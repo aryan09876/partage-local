@@ -40,7 +40,8 @@ Partage local — gestion du service
   partage funnel on [8443] | off  accès depuis internet via Tailscale Funnel
   partage backup [--with-files]   archive configuration, liens et notes (+ fichiers)
   partage doctor                  diagnostic complet
-  partage update                  met à jour (git pull) et redémarre
+  partage update [--check]        met à jour depuis GitHub et redémarre (--check : voir sans installer)
+  partage version                 version installée
   partage uninstall [--purge]     retire le service (--purge : efface aussi config, liens et notes)
 
 Accès : local = cette machine seulement · lan = réseau local (+ Tailscale) · all = tout réseau joignable
@@ -591,15 +592,25 @@ async function cmdFunnel(args) {
   warn('La page de connexion est publique : choisissez un mot de passe solide');
 }
 
+const stampNow = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+
+// archive tar.gz de la configuration, des liens et des notes (+ fichiers partagés)
+function makeBackup(dest, withFiles) {
+  const items = ['partage.env', 'auth.json', 'certs', 'data', ...(withFiles ? ['storage'] : [])].filter((x) => fs.existsSync(path.join(APP, x)));
+  if (!items.length) return { ok: true, empty: true };
+  const r = run('tar', ['-czf', dest, '-C', APP, ...items]);
+  if (!r.ok) return { ok: false, err: r.err || 'tar a échoué' };
+  try { fs.chmodSync(dest, 0o600); } catch { /* Windows */ }
+  return { ok: true, size: fs.statSync(dest).size };
+}
+
 function cmdBackup(args) {
   const withFiles = args.includes('--with-files');
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-  const dest = path.resolve(args.find((a) => !a.startsWith('--')) || `partage-sauvegarde-${stamp}.tar.gz`);
-  const items = ['partage.env', 'auth.json', 'certs', 'data', ...(withFiles ? ['storage'] : [])].filter((x) => fs.existsSync(path.join(APP, x)));
-  const r = run('tar', ['-czf', dest, '-C', APP, ...items]);
+  const dest = path.resolve(args.find((a) => !a.startsWith('--')) || `partage-sauvegarde-${stampNow()}.tar.gz`);
+  const r = makeBackup(dest, withFiles);
   if (!r.ok) die(`Archive impossible : ${r.err}`);
-  try { fs.chmodSync(dest, 0o600); } catch { /* Windows */ }
-  ok(`Sauvegarde : ${dest} (${(fs.statSync(dest).size / 1048576).toFixed(1)} Mo)${withFiles ? '' : ' — sans les fichiers (--with-files pour les inclure)'}`);
+  if (r.empty) { warn('Rien à sauvegarder : Partage n\'a encore ni configuration ni données'); return; }
+  ok(`Sauvegarde : ${dest} (${(r.size / 1048576).toFixed(1)} Mo)${withFiles ? '' : ' — sans les fichiers (--with-files pour les inclure)'}`);
 }
 
 async function cmdDoctor() {
@@ -627,15 +638,78 @@ async function cmdDoctor() {
   say(`  Accès : ${cfg.ACCESS} · liens courts : ${cfg.PUBLIC_URL || 'adresse du serveur'}`);
 }
 
-async function cmdUpdate() {
-  needAdmin(['update']);
+// version lue sur le disque (et non par require, déjà en cache avant la mise à jour)
+function diskVersion() {
+  try { return JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8')).version || '?'; } catch { return '?'; }
+}
+function requiredNode() {
+  try { return Number((JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8')).engines?.node || '').match(/\d+/)?.[0]) || 0; } catch { return 0; }
+}
+
+// git lancé sous le propriétaire du dépôt, pour ne pas y laisser de fichiers appartenant à root
+function gitAs(cfg) {
+  const owner = !WIN && cfg.SERVICE_USER && cfg.SERVICE_USER !== 'root' && isAdmin() ? cfg.SERVICE_USER : null;
+  return (...a) => (owner ? run('sudo', ['-u', owner, 'git', '-C', APP, ...a]) : run('git', ['-C', APP, ...a]));
+}
+
+async function cmdUpdate(args = []) {
+  const check = args.includes('--check');
+  if (!check) needAdmin(['update', ...args]);
   const cfg = loadConf();
-  if (!fs.existsSync(path.join(APP, '.git'))) die('Ce dossier n\'est pas un dépôt git (installez avec git clone pour pouvoir mettre à jour)');
-  const git = !WIN && cfg.SERVICE_USER ? run('sudo', ['-u', cfg.SERVICE_USER, 'git', '-C', APP, 'pull', '--ff-only']) : run('git', ['-C', APP, 'pull', '--ff-only']);
-  if (!git.ok) die(`git pull : ${git.err}`);
-  say(dim(git.out));
+  if (!fs.existsSync(path.join(APP, '.git'))) die('Ce dossier n\'est pas un dépôt git : réinstallez avec git clone pour pouvoir mettre à jour (vos données se gardent avec partage backup)');
+  if (!has('git')) die('git est nécessaire pour la mise à jour : https://git-scm.com/downloads');
+  const git = gitAs(cfg);
+  const before = git('rev-parse', 'HEAD').out;
+  const oldVer = diskVersion();
+
+  step('Recherche d\'une nouvelle version');
+  const f = git('fetch', '--quiet', '--tags', 'origin');
+  if (!f.ok) die(`Téléchargement impossible depuis GitHub : ${f.err.split('\n').pop()}`);
+  const up = git('rev-parse', '--verify', '--quiet', '@{u}');
+  if (!up.ok) die('La branche actuelle ne suit pas celle de GitHub : git -C "' + APP + '" checkout main');
+  const target = up.out;
+  if (target === before) { ok(`Partage est déjà à jour (version ${oldVer})`); return; }
+  if (!git('merge-base', '--is-ancestor', before, target).ok) die('Votre copie contient des modifications qui ne sont pas sur GitHub : mise à jour automatique impossible (git status pour voir)');
+  const log = git('log', '--no-merges', '--format=%s', `${before}..${target}`).out.split('\n').filter(Boolean).map((s) => `  • ${s}`);
+  const newVer = (() => { const r = git('show', `${target}:package.json`); try { return JSON.parse(r.out).version; } catch { return '?'; } })();
+  say(`  ${bold(oldVer)} → ${bold(newVer)} · ${log.length} changement${log.length > 1 ? 's' : ''} :`);
+  say(log.slice(0, 25).join('\n'));
+  if (log.length > 25) say(dim(`  … et ${log.length - 25} autres`));
+  if (check) { say(`\n  Pour installer : ${cyan('partage update')}`); return; }
+
+  const changed = git('status', '--porcelain', '--untracked-files=no').out;
+  if (changed) die(`Des fichiers du programme ont été modifiés à la main :\n${changed}\n  Mettez-les de côté (git stash) ou annulez-les (git checkout -- .), puis relancez partage update`);
+
+  if (!args.includes('--no-backup')) {
+    step('Sauvegarde avant la mise à jour');
+    const dest = path.join(APP, `partage-avant-maj-${oldVer}-${stampNow()}.tar.gz`);
+    const b = makeBackup(dest, false);
+    if (!b.ok) die(`Sauvegarde impossible (${b.err}) : relancez avec --no-backup pour mettre à jour sans sauvegarde`);
+    if (b.empty) say(dim('  Rien à sauvegarder')); else ok(`Configuration, liens et notes : ${dest} (${(b.size / 1048576).toFixed(1)} Mo)`);
+  }
+
+  step('Installation');
+  const m = git('merge', '--ff-only', '--quiet', target);
+  if (!m.ok) die(`Mise à jour impossible : ${m.err}`);
+  ok(`Programme mis à jour : version ${diskVersion()}`);
+  const need = requiredNode();
+  const major = Number(process.versions.node.split('.')[0]);
+  if (need && major < need) {
+    git('reset', '--hard', '--quiet', before);
+    die(`Cette version demande Node.js ${need} ou plus récent (installé : ${process.version}). Mise à jour annulée : installez Node.js ${need} (https://nodejs.org), puis relancez partage update`);
+  }
+
+  if (!svc.installed()) { warn('Service non installé : relancez le serveur vous-même (ou partage install)'); return; }
+  // la définition du service suit la version installée (chemins, options)
+  svc.install(cfg);
   svc.restart();
-  if (await waitUp(cfg)) ok('Partage est à jour et redémarré'); else warn('Partage ne répond pas : partage logs');
+  if (await waitUp(cfg)) {
+    ok(`Partage ${diskVersion()} est en marche`);
+    say(dim('  Rechargez la page sur vos appareils pour avoir la nouvelle interface.'));
+  } else {
+    warn('Partage ne répond pas après la mise à jour : partage logs pour voir pourquoi');
+    say(`  Pour revenir à la version ${oldVer} : ${cyan(`git -C "${APP}" reset --hard ${before.slice(0, 12)}`)} puis ${cyan('partage restart')}`);
+  }
 }
 
 async function cmdUninstall(args) {
@@ -669,9 +743,13 @@ async function main() {
     case 'funnel': return cmdFunnel(args);
     case 'backup': return cmdBackup(args);
     case 'doctor': return cmdDoctor();
-    case 'update': return cmdUpdate();
+    case 'update': return cmdUpdate(args);
     case 'uninstall': return cmdUninstall(args);
-    case 'version': case '--version': say(require('./package.json').version); return undefined;
+    case 'version': case '--version': {
+      // version seule hors terminal, pour les scripts ; avec le commit dans un terminal
+      const h = process.stdout.isTTY && fs.existsSync(path.join(APP, '.git')) ? run('git', ['-C', APP, 'log', '-1', '--format=%h du %cd', '--date=short']) : { ok: false };
+      say(`${diskVersion()}${h.ok ? dim(` (${h.out})`) : ''}`); return undefined;
+    }
     case 'help': case '-h': case '--help': say(HELP); return undefined;
     default: die(`Commande inconnue : ${cmd} (partage help)`);
   }
