@@ -221,6 +221,13 @@ function explainDown(cfg) {
       const known = { 0x41301: 'en cours', 0x41303: 'jamais lancée', 0x80070002: 'node.exe introuvable', 0x80070003: 'dossier introuvable', 0x8007010B: 'dossier de travail invalide', 0x800710E0: 'refusée par Windows (droits ou conditions)', 1: 'le serveur s\'est arrêté avec une erreur (voir journal ci-dessous)' };
       say(`  Tâche planifiée : ${state} · dernier résultat 0x${c.toString(16)}${known[c] ? ` (${known[c]})` : ''}`);
       say(`  Programme : ${exe}${exe && !fs.existsSync(exe) ? red('  ← introuvable') : ''}`);
+      if (state === 'Queued') {
+        // vu sur un portable sur batterie : Windows retarde toutes les tâches planifiées, pas seulement Partage
+        const onBattery = /^False/i.test(ps('(Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus -ErrorAction SilentlyContinue | Select-Object -First 1).PowerOnline').out.trim());
+        warn(`Windows a mis la tâche en attente${onBattery ? ' : l\'ordinateur est sur batterie et l\'économiseur d\'énergie retarde les tâches planifiées' : ' (économiseur d\'énergie ou maintenance de Windows)'}.`);
+        say('  Branchez le chargeur ou désactivez l\'économiseur d\'énergie : Partage démarrera tout seul, sans rien relancer.');
+        return;
+      }
     }
   }
   if (LINUX) { spawnSync('journalctl', ['-u', 'partage', '--no-pager', '-n', '15', '-o', 'cat'], { stdio: 'inherit' }); return; }
@@ -709,7 +716,8 @@ async function cmdUpdate(args = []) {
     ok(`Partage ${diskVersion()} est en marche`);
     say(dim('  Rechargez la page sur vos appareils pour avoir la nouvelle interface.'));
   } else {
-    warn('Partage ne répond pas après la mise à jour : partage logs pour voir pourquoi');
+    warn('Partage ne répond pas après la mise à jour');
+    explainDown(cfg);
     say(`  Pour revenir à la version ${oldVer} : ${cyan(`git -C "${APP}" reset --hard ${before.slice(0, 12)}`)} puis ${cyan('partage restart')}`);
   }
 }
