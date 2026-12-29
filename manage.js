@@ -595,12 +595,14 @@ async function cmdFunnel(args) {
 const stampNow = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
 
 // archive tar.gz de la configuration, des liens et des notes (+ fichiers partagés)
-function makeBackup(dest, withFiles) {
+function makeBackup(dest, withFiles, owner) {
   const items = ['partage.env', 'auth.json', 'certs', 'data', ...(withFiles ? ['storage'] : [])].filter((x) => fs.existsSync(path.join(APP, x)));
   if (!items.length) return { ok: true, empty: true };
   const r = run('tar', ['-czf', dest, '-C', APP, ...items]);
   if (!r.ok) return { ok: false, err: r.err || 'tar a échoué' };
   try { fs.chmodSync(dest, 0o600); } catch { /* Windows */ }
+  // créée par sudo dans le dossier de l'utilisateur : elle lui revient
+  if (owner && !WIN && isAdmin()) run('chown', [owner, dest]);
   return { ok: true, size: fs.statSync(dest).size };
 }
 
@@ -683,7 +685,7 @@ async function cmdUpdate(args = []) {
   if (!args.includes('--no-backup')) {
     step('Sauvegarde avant la mise à jour');
     const dest = path.join(APP, `partage-avant-maj-${oldVer}-${stampNow()}.tar.gz`);
-    const b = makeBackup(dest, false);
+    const b = makeBackup(dest, false, cfg.SERVICE_USER && cfg.SERVICE_USER !== 'root' ? cfg.SERVICE_USER : null);
     if (!b.ok) die(`Sauvegarde impossible (${b.err}) : relancez avec --no-backup pour mettre à jour sans sauvegarde`);
     if (b.empty) say(dim('  Rien à sauvegarder')); else ok(`Configuration, liens et notes : ${dest} (${(b.size / 1048576).toFixed(1)} Mo)`);
   }

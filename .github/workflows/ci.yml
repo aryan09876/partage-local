@@ -90,3 +90,83 @@ jobs:
       - if: always()
         run: '& "C:\Program Files\nodejs\node.exe" manage.js doctor'
       - run: '& "C:\Program Files\nodejs\node.exe" manage.js uninstall --purge'
+
+  update:
+    name: Mise à jour d'une installation (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      PARTAGE_PASSWORD: mot-de-passe-ci-123
+      NO_COLOR: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # dépôt « GitHub » local qui reçoit une nouvelle version après l'installation
+      - name: Préparer un dépôt d'origine local
+        run: |
+          git config --global user.email ci@example.invalid
+          git config --global user.name CI
+          git checkout -q -B main
+          git clone -q --bare . "$RUNNER_TEMP/origin.git"
+          git remote set-url origin "$RUNNER_TEMP/origin.git"
+          git fetch -q origin
+          git branch -q -u origin/main
+
+      - name: Installer (Linux / macOS)
+        if: runner.os != 'Windows'
+        run: sudo env "PATH=$PATH" PARTAGE_PASSWORD="$PARTAGE_PASSWORD" NO_COLOR=1 PARTAGE_USER="$USER" node manage.js install --yes --port 5003 --access lan --https auto
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
+        run: node manage.js install --yes --port 5003 --access lan --https auto
+      - run: node .github/ci-health.mjs 5003 https
+
+      - name: Publier une nouvelle version sur le dépôt d'origine
+        run: |
+          git clone -q "$RUNNER_TEMP/origin.git" "$RUNNER_TEMP/next"
+          cd "$RUNNER_TEMP/next"
+          echo "" >> CHANGELOG.md
+          git commit -q -am "Nouvelle version de test"
+          git push -q origin main
+
+      - name: Voir la mise à jour sans l'installer
+        run: node manage.js update --check | tee check.txt && grep -q "Nouvelle version de test" check.txt
+
+      - name: Mettre à jour (Linux / macOS)
+        if: runner.os != 'Windows'
+        run: sudo env "PATH=$PATH" NO_COLOR=1 node manage.js update
+      - name: Mettre à jour (Windows)
+        if: runner.os == 'Windows'
+        run: node manage.js update
+
+      - name: La nouvelle version tourne, la sauvegarde existe
+        run: |
+          node .github/ci-health.mjs 5003 https
+          test "$(git log -1 --format=%s)" = "Nouvelle version de test"
+          ls partage-avant-maj-*.tar.gz
+          tar -tzf partage-avant-maj-*.tar.gz | grep -q "auth.json"
+          node manage.js update | tee again.txt && grep -q "déjà à jour" again.txt
+
+      - name: Désinstaller (Linux / macOS)
+        if: always() && runner.os != 'Windows'
+        run: sudo env "PATH=$PATH" NO_COLOR=1 node manage.js uninstall --purge
+      - name: Désinstaller (Windows)
+        if: always() && runner.os == 'Windows'
+        run: node manage.js uninstall --purge
+
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: |
+          cat partage.env 2>/dev/null || true
+          if [ "$RUNNER_OS" = Linux ]; then sudo journalctl -u partage --no-pager -n 80 || true; fi
+          cat data/partage.log 2>/dev/null || true
