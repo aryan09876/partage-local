@@ -605,7 +605,9 @@ const stampNow = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '
 function makeBackup(dest, withFiles, owner) {
   const items = ['partage.env', 'auth.json', 'certs', 'data', ...(withFiles ? ['storage'] : [])].filter((x) => fs.existsSync(path.join(APP, x)));
   if (!items.length) return { ok: true, empty: true };
-  const r = run('tar', ['-czf', dest, '-C', APP, ...items]);
+  // sous Windows, le tar du système : celui de Git (GNU) prend « C: » pour une machine distante
+  const winTar = WIN && path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  const r = run(winTar && fs.existsSync(winTar) ? winTar : 'tar', ['-czf', dest, '-C', APP, ...items]);
   if (!r.ok) return { ok: false, err: r.err || 'tar a échoué' };
   try { fs.chmodSync(dest, 0o600); } catch { /* Windows */ }
   // créée par sudo dans le dossier de l'utilisateur : elle lui revient
