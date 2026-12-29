@@ -460,12 +460,14 @@ async function handleMkdir(req, res, url) {
 }
 
 async function removeItems(rels) {
-  driveForget(rels.filter(Boolean));
+  const sending = driveForget(rels.filter(Boolean));
+  // l'envoi s'arrête au morceau suivant et ferme le fichier ; on ne l'attend pas indéfiniment
+  if (sending.length) await Promise.race([Promise.all(sending), new Promise((r) => { setTimeout(r, 15000).unref(); })]);
   const done = [];
   for (const rel of rels) {
     if (!rel) continue;
     if (!(await exists(abs(rel)))) continue;
-    await fsp.rm(abs(rel), { recursive: true, force: true });
+    await fsp.rm(abs(rel), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     done.push(rel);
   }
   if (done.length) { dropSharesUnder(done); dropTagsUnder(done); }
@@ -1662,13 +1664,16 @@ function driveQueue(rels, why) {
 let driveBusy = false;
 // supprimé sur le serveur avant ou pendant son envoi vers le Drive : l'envoi est annulé.
 // Partage ne supprime jamais rien sur le Drive : les copies déjà envoyées y restent.
+// renvoie la fin des envois en cours à interrompre : sous Windows, un fichier encore ouvert ne peut pas être supprimé
 function driveForget(rels) {
   let n = 0;
+  const waits = [];
   for (const j of driveJobs.values()) {
     if (!rels.some((r) => j.rel === r || j.rel.startsWith(`${r}/`))) continue;
-    if (j.state === 'queued') { j.state = 'cancelled'; j.error = 'supprimé du serveur avant l\'envoi'; n++; } else if (j.state === 'sending') { j.cancel = true; n++; }
+    if (j.state === 'queued') { j.state = 'cancelled'; j.error = 'supprimé du serveur avant l\'envoi'; n++; } else if (j.state === 'sending') { j.cancel = true; n++; if (j.finished) waits.push(j.finished); }
   }
   if (n) driveChanged();
+  return waits;
 }
 async function driveRun() {
   if (driveBusy) return;
@@ -1679,6 +1684,9 @@ async function driveRun() {
       if (!job) break;
       job.state = 'sending';
       driveChanged();
+      let finish;
+      // non énumérable : la liste des envois est envoyée telle quelle aux pages
+      Object.defineProperty(job, 'finished', { value: new Promise((r) => { finish = r; }), configurable: true, writable: true });
       try {
         await driveUpload(job);
         job.state = 'done';
@@ -1687,6 +1695,8 @@ async function driveRun() {
         job.state = job.cancel ? 'cancelled' : 'error';
         job.error = job.cancel ? 'supprimé du serveur pendant l\'envoi, rien n\'est resté sur le Drive' : e.message;
       }
+      finish();
+      delete job.finished;
       driveChanged();
     }
     refreshDriveInfo().then(driveChanged, () => {});

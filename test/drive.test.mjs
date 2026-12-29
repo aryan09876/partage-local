@@ -100,7 +100,7 @@ test('Drive : identifiants vérifiés et jamais renvoyés au navigateur', async 
   assert.ok(!ok.text.includes('GOCSPX'), 'le secret ne sort jamais du serveur');
   await until(() => existsSync(path.join(dir, 'data', 'drive.json')));
   const st = statSync(path.join(dir, 'data', 'drive.json'));
-  assert.equal(st.mode & 0o077, 0, 'drive.json lisible par le seul propriétaire');
+  if (process.platform !== 'win32') assert.equal(st.mode & 0o077, 0, 'drive.json lisible par le seul propriétaire'); // pas de droits Unix sous Windows
 });
 
 test('Drive : connexion par code, puis envoi d\'un dossier par morceaux', async () => {

@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 3.0.1 — 29 décembre 2026
+
+- Windows : supprimer un fichier pendant son envoi vers Google Drive renvoyait une erreur ; la suppression attend maintenant que l'envoi s'arrête.
+
 ## 3.0.0 — 29 décembre 2026
 
 Nouvelle interface et beaucoup de nouveautés. Vos fichiers, liens, notes, réglages et mot de passe sont conservés.
