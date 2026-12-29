@@ -35,7 +35,7 @@ if (process.env.LOG_FILE) {
     console[k] = (...a) => { out.write(`${stamp()} ${a.map((x) => (typeof x === 'string' ? x : require('node:util').inspect(x))).join(' ')}\n`); orig(...a); };
   }
 }
-const VERSION = '2.0.0';
+const VERSION = (() => { try { return require('./package.json').version; } catch { return '?'; } })();
 const PORT = Number(process.env.PORT) || 4892;
 const HOST = process.env.HOST || '0.0.0.0';
 const ROOT = path.resolve(process.env.SHARE_DIR || path.join(__dirname, 'storage'));
