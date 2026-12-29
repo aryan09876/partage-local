@@ -72,6 +72,8 @@ cd partage-local
 .\partage update            # Windows, dans un terminal administrateur
 ```
 
+Sous Windows, vous pouvez aussi **double-cliquer sur `mettre-a-jour.cmd`** dans le dossier de Partage : il demande l'autorisation administrateur, puis fait la même chose et laisse la fenêtre ouverte pour lire le résultat. Ce fichier n'existe qu'à partir de la version 3.0.1 : la première fois, depuis une 2.x, passez par `.\partage update`.
+
 La commande télécharge la nouvelle version depuis GitHub, affiche les changements, **sauvegarde d'abord** la configuration, les liens et les notes (`partage-avant-maj-….tar.gz` dans le même dossier), installe, puis redémarre le service. Rechargez ensuite la page sur vos appareils.
 
 - `partage update --check` montre les nouveautés sans rien installer ; `partage version` affiche la version installée.
@@ -102,6 +104,7 @@ Les changements de chaque version sont dans [CHANGELOG.md](CHANGELOG.md).
 | `partage doctor` | diagnostic complet |
 | `partage update [--check]` | mise à jour depuis GitHub, avec sauvegarde, et redémarrage (`--check` : voir sans installer) |
 | `partage version` | version installée |
+| `mettre-a-jour.cmd` | Windows : mise à jour en double-cliquant |
 | `partage uninstall [--purge]` | retirer le service (`--purge` : effacer aussi configuration, liens et notes) |
 
 Sous Linux et macOS, les commandes qui en ont besoin demandent elles-mêmes `sudo`.

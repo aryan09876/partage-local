@@ -145,9 +145,12 @@ jobs:
       - name: Mettre à jour (Linux / macOS)
         if: runner.os != 'Windows'
         run: sudo env "PATH=$PATH" NO_COLOR=1 node manage.js update
-      - name: Mettre à jour (Windows)
+      - name: Mettre à jour (Windows, fichier à double-cliquer)
         if: runner.os == 'Windows'
-        run: node manage.js update
+        shell: cmd
+        env:
+          PARTAGE_NO_PAUSE: '1'
+        run: call mettre-a-jour.cmd
 
       - name: La nouvelle version tourne, la sauvegarde existe
         run: |

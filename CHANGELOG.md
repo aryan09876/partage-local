@@ -2,6 +2,7 @@
 
 ## 3.0.1 — 29 décembre 2026
 
+- Windows : `mettre-a-jour.cmd`, à double-cliquer dans le dossier de Partage pour mettre à jour (demande l'autorisation administrateur).
 - Windows : supprimer un fichier pendant son envoi vers Google Drive renvoyait une erreur ; la suppression attend maintenant que l'envoi s'arrête.
 
 ## 3.0.0 — 29 décembre 2026
